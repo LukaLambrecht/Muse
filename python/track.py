@@ -1,0 +1,27 @@
+# Track class definition
+
+
+class Track(object):
+    '''
+    Track class definition
+    '''
+
+    def __init__(self, title=None, url=None, duration=None):
+        self.title = title
+        self.url = url
+        self.duration = duration
+
+    def to_dict(self):
+        return {attr: getattr(self, attr) for attr in vars(self)}
+
+    def __str__(self):
+        return str(self.to_dict())
+
+    @classmethod
+    def from_searchresult(self, searchresult):
+        instance = Track(
+            title = searchresult.title,
+            url = searchresult.url,
+            duration = searchresult.duration
+        )
+        return instance
