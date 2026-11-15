@@ -4,6 +4,7 @@
 # import external modules
 import os
 import sys
+import time
 import threading
 
 # import local modules
@@ -43,10 +44,22 @@ class Tracklist(object):
         '''
         Point to next track and return it
         '''
+
+        # basic case when a next track is available
         if len(self.tracklist) > self.trackidx + 1:
             self.trackidx += 1
             self.check_append_radio()
             return self.tracklist[self.trackidx]
+
+        # check if fetching is in progress, and if so, wait until it finishes
+        if self.is_fetching():
+            while self.is_fetching():
+                print('Fetching...', end='\r')
+                time.sleep(0.5)
+            print()
+            return self.next()
+
+        # else do nothing
         else:
             print('WARNING in Tracklist.next: queue is exhausted.')
             return None
@@ -107,7 +120,7 @@ class Tracklist(object):
             # but the actual fetching is done in a separate thread outside the lock.
             if self.trackidx < 0: return
             if self.trackidx < len(self.tracklist) - 1: return
-            if self._fetch_thread is not None and self._fetch_thread.is_alive(): return
+            if self.is_fetching(): return
             seed_id = self.tracklist[self.trackidx].ytid
         # start the fetching on a worker thread
         self._fetch_thread = threading.Thread(
@@ -116,3 +129,6 @@ class Tracklist(object):
             daemon = True
         )
         self._fetch_thread.start()
+
+    def is_fetching(self):
+        return (self._fetch_thread is not None and self._fetch_thread.is_alive())
