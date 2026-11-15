@@ -18,6 +18,9 @@ class Track(object):
     def __str__(self):
         return str(self.to_dict())
 
+    def to_short_string(self):
+        return f'{self.title} ({self.duration}s)'
+
     @classmethod
     def from_searchresult(self, searchresult):
         instance = Track(

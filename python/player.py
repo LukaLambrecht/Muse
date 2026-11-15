@@ -60,6 +60,7 @@ class Player(object):
         self._mpv.pause = False
         self._mpv.play(track.url)
         self._set_state(PlayerState.PLAYING)
+        print(f'Now playing {track.to_short_string()}')
 
     def pause(self):
         if self._state is PlayerState.PLAYING:
