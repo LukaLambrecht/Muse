@@ -50,6 +50,35 @@ def search_and_play(controller):
     controller.switch(track)
 
 
+def view_tracklist(tracklist, past_window=None, future_window=None):
+    '''
+    Print (part of a) tracklist
+    '''
+
+    # initializations
+    past_clip = False
+    start_index = 0
+    future_clip = False
+    stop_index = None
+
+    # get list to print
+    if past_window is not None and tracklist.ntracks(only_past=True) > past_window:
+        past_clip = True
+        start_index = tracklist.trackidx - past_window
+    if future_window is not None and tracklist.ntracks(only_future=True) > future_window:
+        future_clip = True
+        stop_index = tracklist.trackidx + future_window + 1
+    toprint = tracklist.tracklist[start_index : stop_index]
+
+    # do print
+    current_idx = tracklist.trackidx - start_index
+    if past_clip: print('      ...')
+    for idx, track in enumerate(toprint):
+        prefix = '-> ' if idx==current_idx else '   '
+        print(prefix + track.to_short_string())
+    if future_clip: print('      ...')
+
+
 def musecli_main():
 
     # print welcome
@@ -70,7 +99,9 @@ def musecli_main():
         "s": player.stop,
         "search": partial(search_and_play, controller),
         "next": controller.next,
-        "back": controller.previous
+        "back": controller.previous,
+        "view": partial(view_tracklist, tracklist, past_window=2, future_window=2),
+        "view-full": partial(view_tracklist, tracklist)
     }
 
     # enter waiting loop for new commands

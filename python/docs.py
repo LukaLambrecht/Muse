@@ -13,3 +13,5 @@ def print_basic_instructions():
     print(' - search: new search')
     print(' - next: skip to next')
     print(' - back: go to previous')
+    print(' - view: view next chunk of track list')
+    print(' - view-full: view full track list')

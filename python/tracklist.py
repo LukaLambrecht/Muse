@@ -37,6 +37,12 @@ class Tracklist(object):
     def __str__(self):
         return str(self.to_dict())
 
+    def ntracks(self, only_past=False, only_future=False):
+        ntracks = len(self.tracklist)
+        if only_past: ntracks = max(self.trackidx, 0)
+        elif only_future: ntracks -= (self.trackidx + 1)
+        return ntracks
+
     def append(self, track):
         self.tracklist.append(track)
 
