@@ -15,7 +15,9 @@ sys.path.append(topdir)
 from python.docs import print_welcome
 from python.search import cli_search_and_select
 from python.track import Track
+from python.tracklist import Tracklist
 from python.player import Player
+from python.controller import Controller
 
 
 def customize_player(player):
@@ -33,7 +35,7 @@ def customize_player(player):
     player.on_error.append(lambda t, msg: print(f"\nError on {t.title}: {msg}"))
 
 
-def search_and_play(player):
+def search_and_play(controller):
     '''
     Search a song and start to play it
     '''
@@ -45,7 +47,7 @@ def search_and_play(player):
     
     # start playing selected track
     # note: this will stop any track that might have been playing already
-    player.play(track)
+    controller.switch(track)
 
 
 def musecli_main():
@@ -53,18 +55,22 @@ def musecli_main():
     # print welcome
     print_welcome()
 
-    # initialize player
+    # initialize player, track list, and controller
     player = Player()
     customize_player(player)
+    tracklist = Tracklist(auto_append=True)
+    controller = Controller(player=player, tracklist=tracklist)
 
     # search and play track
-    search_and_play(player)
+    search_and_play(controller)
 
     # define commands and their actions
     commands = {
         "p": player.toggle_pause,
-        "q": player.stop,
-        "s": partial(search_and_play, player)
+        "s": player.stop,
+        "search": partial(search_and_play, controller),
+        "next": controller.next,
+        "back": controller.previous
     }
 
     # enter waiting loop for new commands

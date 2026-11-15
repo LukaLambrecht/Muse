@@ -9,4 +9,7 @@ def print_welcome():
 def print_basic_instructions():
     print('Basic commands:')
     print(' - p: play/pause')
-    print(' - q: stop/quit')
+    print(' - s: stop/quit')
+    print(' - search: new search')
+    print(' - next: skip to next')
+    print(' - back: go to previous')

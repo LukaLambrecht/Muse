@@ -59,6 +59,7 @@ class Player(object):
             self._set_state(PlayerState.LOADING)
         self._mpv.pause = False
         self._mpv.play(track.url)
+        self._set_state(PlayerState.PLAYING)
 
     def pause(self):
         if self._state is PlayerState.PLAYING:

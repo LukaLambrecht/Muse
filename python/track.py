@@ -6,10 +6,11 @@ class Track(object):
     Track class definition
     '''
 
-    def __init__(self, title=None, url=None, duration=None):
+    def __init__(self, title=None, url=None, duration=None, ytid=None):
         self.title = title
         self.url = url
         self.duration = duration
+        self.ytid = ytid
 
     def to_dict(self):
         return {attr: getattr(self, attr) for attr in vars(self)}
@@ -22,6 +23,7 @@ class Track(object):
         instance = Track(
             title = searchresult.title,
             url = searchresult.url,
-            duration = searchresult.duration
+            duration = searchresult.duration,
+            ytid = searchresult.ytid
         )
         return instance
