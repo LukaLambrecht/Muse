@@ -13,7 +13,7 @@ class Controller(object):
         self.tracklist = tracklist
 
         # register some callbacks
-        def on_track_end():
+        def on_track_end(*args):
             self.next()
         player.on_track_end.append(on_track_end)
 
