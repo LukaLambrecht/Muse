@@ -154,10 +154,7 @@ function renderQueue(state) {
   queue.replaceChildren();
   const upcoming = tracklist.slice(state.trackidx + 1);
   for (const track of upcoming) queue.append(makeItem(track, null));
-  $('queue-empty').hidden = upcoming.length > 0;
-  $('queue-empty').textContent = state.fetching
-    ? 'Fetching recommendations…'
-    : 'Recommendations will appear here.';
+  $('queue-head').hidden = upcoming.length === 0;
 }
 
 // Progress bar, animated between server updates.
