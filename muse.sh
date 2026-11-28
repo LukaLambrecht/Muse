@@ -12,4 +12,5 @@ cd "$(dirname "$(readlink -f "$0")")"
 source venv-muse/bin/activate
 
 # start Muse
-python muse.py
+# (any arguments are passed on, e.g. ./muse.sh -m web --host all)
+python muse.py "$@"

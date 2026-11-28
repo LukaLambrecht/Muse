@@ -6,3 +6,5 @@
 #       Re-run install.sh from time to time to update it.
 python-mpv>=1.0,<2
 yt-dlp>=2026.10
+# optional: QR codes for connecting other devices to the web interface
+segno>=1.6

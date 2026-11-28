@@ -1,0 +1,463 @@
+# Web server for the Muse audio player
+#
+# A small HTTP server that serves a web page
+# and exposes the player through a simple JSON API.
+# The following types of requests are currently supported:
+#
+#   GET  /                 fetch the basic web page (/static/index.html)
+#   GET  /static/<file>    fetch the css/js files used by the page
+#   GET  /api/state        fetch full player state as JSON
+#   GET  /api/events       live player state as a Server-Sent Events stream
+#   GET  /api/search?q=..  perform a youtube search, return a list of results
+#   POST /api/play         play a search result
+#   POST /api/toggle       play/pause
+#   POST /api/next         skip to next track
+#   POST /api/previous     go to previous track (or restart the current one)
+#   POST /api/stop         stop playing
+#   GET  /api/connect      fetch address for other devices to connect (null if local only)
+#   GET  /api/qr.svg       fetch address for other devices to connect as a QR code image
+#
+# The page opens the /api/events stream once (through a GET request),
+# but the server never finishes the response; it writes a new part
+# (namely its current state) every second or every time something
+# changes, and the page re-renders from scratch based on that state.
+# Commands are sent as separate POST requests.
+
+
+# import external modules
+import io
+import os
+import errno
+import sys
+import json
+import time
+import socket
+import threading
+import webbrowser
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs
+
+# optional: QR codes for connecting other devices
+try: import segno
+except ImportError: segno = None
+
+# import local modules
+thisdir = os.path.dirname(os.path.abspath(__file__))
+topdir = os.path.abspath(os.path.join(thisdir, '..'))
+sys.path.append(topdir)
+from python.search import search
+from python.track import Track
+from python.tracklist import Tracklist
+from python.player import Player
+from python.controller import Controller
+
+
+STATIC_DIR = os.path.join(thisdir, 'static')
+CONTENT_TYPES = {
+    '.html': 'text/html; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+}
+
+
+def track_to_dict(track):
+    '''
+    Convert a Track (or SearchResult) to the dict sent to the browser
+    '''
+    if track is None: return None
+    return {'title': track.title, 'duration': track.duration, 'ytid': track.ytid}
+
+
+class MuseWebApp(object):
+    '''
+    Holds the player, track list and controller,
+    and offers the actions the web page can trigger.
+    '''
+
+    def __init__(self, **player_options):
+
+        # set up the player, tracklist, and controller.
+        # note: same setup as the CLI.
+        self.player = Player(**player_options)
+        self.tracklist = Tracklist(auto_append=True)
+        self.controller = Controller(player=self.player, tracklist=self.tracklist)
+
+        # commands can arrive simultaneously from several browsers;
+        # handle them one at a time
+        self._command_lock = threading.Lock()
+
+        # search results, by youtube id, so the page only needs to send back an id
+        self._known_results = {}
+
+        # condition used to wake up the event streams as soon as something changes
+        # (on top of the regular once-per-second update for the progress bar)
+        self._changed = threading.Condition()
+        self.closing = False
+
+        # remember the last error, so the page can show it
+        self.last_error = None
+
+        # address other devices can use to connect (set in run_server;
+        # stays None if the server only listens on this machine)
+        self.remote_url = None
+
+        # register callbacks
+        self.player.on_state_change.append(lambda state: self.notify())
+        self.player.on_error.append(self._on_error)
+
+    def _on_error(self, track, message):
+        title = track.title if track is not None else 'unknown track'
+        self.last_error = {'message': f'{title}: {message}', 'time': time.time()}
+        self.notify()
+
+    # ------------------------------------------------------------------ #
+    # Change notification for the event streams
+    # ------------------------------------------------------------------ #
+    def notify(self):
+        with self._changed:
+            self._changed.notify_all()
+
+    def wait_for_change(self, timeout):
+        with self._changed:
+            self._changed.wait(timeout)
+
+    # ------------------------------------------------------------------ #
+    # State
+    # ------------------------------------------------------------------ #
+    def snapshot(self, include_tracklist=True):
+        '''
+        Current state as a JSON-serializable dict
+        '''
+        track = self.player.current_track
+        try:
+            position = self.player.position
+            duration = self.player.duration
+        except Exception:
+            # mpv can refuse property access while shutting down
+            position, duration = None, None
+        if duration is None and track is not None: duration = track.duration
+        info = {
+            'state': self.player.state.name,
+            'track': track_to_dict(track),
+            'position': position,
+            'duration': duration,
+            'trackidx': self.tracklist.trackidx,
+            'fetching': self.tracklist.is_fetching(),
+            'error': self.last_error,
+        }
+        if include_tracklist:
+            info['tracklist'] = [track_to_dict(t) for t in list(self.tracklist.tracklist)]
+        return info
+
+    def tracklist_signature(self):
+        '''
+        Cheap value that changes whenever the track list changes.
+        This is used to determine whether the track list should be sent
+        to the browser or not (namely only when something changed).
+        '''
+        return (self.tracklist.trackidx, tuple(t.ytid for t in list(self.tracklist.tracklist)))
+
+    # ------------------------------------------------------------------ #
+    # Actions
+    # ------------------------------------------------------------------ #
+    def search(self, query):
+        results = search(query)
+        for result in results: self._known_results[result.ytid] = result
+        return [track_to_dict(r) for r in results]
+
+    def play(self, ytid):
+        result = self._known_results.get(ytid)
+        if result is None: return False
+        with self._command_lock:
+            self.controller.switch(Track.from_searchresult(result))
+        self.notify()
+        return True
+
+    def run_command(self, name):
+        commands = {
+            'toggle': self.player.toggle_pause,
+            'next': self.controller.next,
+            'previous': self.controller.previous,
+            'stop': self.player.stop,
+        }
+        if name not in commands: return False
+        with self._command_lock:
+            commands[name]()
+        self.notify()
+        return True
+
+    def close(self):
+        self.closing = True
+        self.notify()
+        self.player.close()
+
+
+class MuseRequestHandler(BaseHTTPRequestHandler):
+    '''
+    Translation layer between raw HTTP requests and the MuseWebApp.
+    Translates HTTP requests into MuseWebApp calls.
+    A new instance is created for every request (on its own thread).
+    '''
+
+    # set the MuseWebApp instance this object is connected to
+    app = None # set in run_server
+
+    # keep the terminal quiet (default prints every request)
+    def log_message(self, format, *args):
+        pass
+
+    # ------------------------------------------------------------------ #
+    # Routing
+    # ------------------------------------------------------------------ #
+    def do_GET(self):
+        '''
+        Handle an incoming GET request
+        '''
+        # get the GET request URL.
+        # note: the GET URL decides what type of response should be sent.
+        url = urlparse(self.path)
+        if url.path == '/':
+            # send static index html (the base web page layout)
+            self.send_static('index.html')
+        elif url.path.startswith('/static/'):
+            # send static helper files needed by the web page
+            self.send_static(url.path[len('/static/'):])
+        elif url.path == '/api/state':
+            # send full state of the MuseWebApp instance
+            self.send_json(self.app.snapshot())
+        elif url.path == '/api/events':
+            # open a continuous stream
+            # (this is used to send the MuseWebApp state every fixed time interval
+            # and/or every time the state changes)
+            self.send_events()
+        elif url.path == '/api/connect':
+            # send URL for other devices to connect
+            self.send_json({'url': self.app.remote_url, 'qr': segno is not None})
+        elif url.path == '/api/qr.svg':
+            # make and send QR code for other devices to connect
+            if self.app.remote_url is None or segno is None: return self.send_error(404)
+            buffer = io.BytesIO()
+            segno.make(self.app.remote_url, micro=False).save(buffer, kind='svg',
+                    border=2, dark='#000', light='#fff', omitsize=True, xmldecl=False)
+            self.send_bytes(buffer.getvalue(), 'image/svg+xml')
+        elif url.path == '/api/search':
+            # perform a youtube search and return the result
+            query = parse_qs(url.query).get('q', [''])[0].strip()
+            if not query: return self.send_json([])
+            try: self.send_json(self.app.search(query))
+            except Exception as exc: self.send_json({'error': str(exc)}, status=502)
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        '''
+        Handle an incoming POST request
+        '''
+        url = urlparse(self.path)
+        if not url.path.startswith('/api/'): return self.send_error(404)
+        name = url.path[len('/api/'):]
+        if name == 'play':
+            ok = self.app.play(self.read_json().get('ytid'))
+        else:
+            ok = self.app.run_command(name)
+        if ok: self.send_json({'ok': True})
+        else: self.send_json({'ok': False}, status=404)
+
+    # ------------------------------------------------------------------ #
+    # Response helpers
+    # ------------------------------------------------------------------ #
+    def read_json(self):
+        length = int(self.headers.get('Content-Length') or 0)
+        if length == 0: return {}
+        try: return json.loads(self.rfile.read(length))
+        except ValueError: return {}
+
+    def send_json(self, data, status=200):
+        body = json.dumps(data).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_bytes(self, body, content_type):
+        self.send_response(200)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_static(self, name):
+        # only serve plain files directly inside the static directory
+        # (basename strips any '../' tricks)
+        name = os.path.basename(name)
+        path = os.path.join(STATIC_DIR, name)
+        if not os.path.isfile(path): return self.send_error(404)
+        with open(path, 'rb') as f: body = f.read()
+        self.send_response(200)
+        content_type = CONTENT_TYPES.get(os.path.splitext(name)[1], 'application/octet-stream')
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-cache') # always pick up edits
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_events(self):
+        '''
+        Open a continuous data stream.
+        Uses the "server-sent events" protocol: keep the response open and write a
+        new piece once in a while; the browser side is configured to not wait
+        for the response to finish, but to act on every new piece it recieves
+        (flagged by newlines).
+        In this case: write a 'data: <MuseWebApp state>' message on every change,
+        and at least once per second.
+        The track list is only included when it changed, to keep messages small.
+        '''
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream')
+        self.send_header('Cache-Control', 'no-cache')
+        self.end_headers()
+        last_signature = None
+        try:
+            while not self.app.closing:
+                # check if tracklist changed
+                signature = self.app.tracklist_signature()
+                # make message to send
+                data = self.app.snapshot(include_tracklist=(signature != last_signature))
+                last_signature = signature
+                # send message
+                self.wfile.write(f'data: {json.dumps(data)}\n\n'.encode('utf-8'))
+                self.wfile.flush()
+                # wait one second or untils something changed
+                # (whichever comes first)
+                self.app.wait_for_change(timeout=1.0)
+        except (BrokenPipeError, ConnectionResetError):
+            pass # browser tab closed or reloaded
+
+
+def get_lan_address():
+    '''
+    Best guess of this machine's address on the local network.
+    '''
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(('10.255.255.255', 1))
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
+def parse_host(host):
+    '''
+    Translate the user-friendly host aliases into addresses:
+    - 'localhost': 127.0.0.1, the loopback connection inside this device only.
+    - 'all': 0.0.0.0, all addresses of this device, including on the local network.
+    Any other value is assumed to be an address already, and returned as is.
+    '''
+    aliases = {'localhost': '127.0.0.1', 'all': '0.0.0.0'}
+    return aliases.get(host, host)
+
+
+def create_server(host, port, auto_start=8765, auto_tries=100):
+    '''
+    Create the HTTP server, listening on the given host and port.
+    The port can be a number (as int or str), or 'auto', which picks the first
+    free port counting up from auto_start (at most auto_tries ports are tried).
+    '''
+
+    # case of a fixed port
+    if port != 'auto':
+        try: port = int(port)
+        except ValueError: raise ValueError(f'Invalid port {port!r}: must be a number or "auto".')
+        if not 0 <= port <= 65535: raise ValueError(f'Invalid port {port}: must be between 0 and 65535.')
+        return ThreadingHTTPServer((host, port), MuseRequestHandler)
+
+    # case of automatic port
+    for candidate in range(auto_start, auto_start + auto_tries):
+        try:
+            return ThreadingHTTPServer((host, candidate), MuseRequestHandler)
+        except OSError as exc:
+            # if it's an unrelated error, still raise it
+            if exc.errno != errno.EADDRINUSE: raise
+            # else continue with the next port to try
+            else: pass
+    raise OSError(errno.EADDRINUSE,
+            f'No free port found between {auto_start} and {auto_start + auto_tries - 1}.')
+
+
+def get_remote_url(host, port):
+    '''
+    Address other devices can use, or None if the server only listens locally
+    '''
+    if host in ('127.0.0.1', 'localhost', '::1'): return None
+    if host in ('0.0.0.0', ''): host = get_lan_address()
+    if host is None: return None
+    return f'http://{host}:{port}'
+
+
+def run_server(host='localhost', port=8765, open_browser=True):
+    '''
+    Start the web interface and block until Ctrl+C.
+    Input arguments:
+    - host: 'localhost' (this device only), 'all' (also other devices
+      on the local network), or an explicit address.
+    - port: port number, or 'auto' to pick the first free one from 8765 upwards.
+    - open_browser: whether to open the page in the default browser.
+    '''
+
+    # create the server first, so that a port problem
+    # is reported before the player is started.
+    host = parse_host(host)
+    try:
+        server = create_server(host, port)
+    except ValueError as exc:
+        print(f'ERROR: {exc}')
+        return
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE: raise
+        if port == 'auto': print(f'ERROR: {exc.strerror}')
+        else: print(f'ERROR: port {port} is already in use (is Muse already running?).'
+                    + ' Choose another one with --port, or use --port auto.')
+        return
+    server.daemon_threads = True # don't wait for open event streams on exit
+    port = server.server_address[1] # the actual port, in case it was picked automatically
+
+    # initialize the player etc.
+    app = MuseWebApp()
+    MuseRequestHandler.app = app
+    app.remote_url = get_remote_url(host, port)
+    local_url = f'http://localhost:{port}'
+
+    # print where to connect
+    print('=== Muse web interface ===')
+    print(f'Open {local_url} in a browser.')
+    if app.remote_url is not None:
+        print(f'From other devices on your network: {app.remote_url}')
+        if segno is not None:
+            print('or scan this code with your phone:')
+            segno.make(app.remote_url, micro=False).terminal(compact=True)
+        else:
+            print('(install the "segno" package to show a QR code here)')
+    else:
+        print('(use --host all to allow connections from other devices)')
+    print('Press Ctrl+C to quit.')
+
+    # open the page in the default browser
+    # notes:
+    # - only with a graphical session: without one (e.g. over ssh), python
+    #   falls back to text-mode browsers that would take over this terminal.
+    # - in a thread, since some browsers only return once they are closed.
+    has_display = os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')
+    if open_browser and has_display:
+        threading.Thread(target=webbrowser.open, args=(local_url,), daemon=True).start()
+
+    # run until interrupted
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print()
+    finally:
+        app.close()
+        server.server_close()
