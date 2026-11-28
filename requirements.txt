@@ -1,0 +1,8 @@
+# Python dependencies for Muse.
+# Note: python-mpv is only a wrapper; the system library libmpv is also required
+#       (e.g. on Debian/Ubuntu: sudo apt install libmpv2).
+# Note: yt-dlp is deliberately not pinned to an exact version,
+#       since old versions quickly stop working with YouTube.
+#       Re-run install.sh from time to time to update it.
+python-mpv>=1.0,<2
+yt-dlp>=2026.10

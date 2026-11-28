@@ -4,7 +4,6 @@
 # import external modules
 import os
 import sys
-import six
 import readline
 from functools import partial
 
@@ -105,7 +104,7 @@ def musecli_main():
     }
 
     # enter waiting loop for new commands
-    while (cmd := six.moves.input("\r> ").strip()) != "q":
+    while (cmd := input("\r> ").strip()) != "q":
         if cmd in commands:
             commands[cmd]()
 

@@ -3,7 +3,6 @@
 
 import os
 import sys
-import six
 import yt_dlp
 
 
@@ -100,7 +99,7 @@ def cli_search_and_select(**search_kwargs):
     '''
 
     # input search query
-    query = six.moves.input('Search: ')
+    query = input('Search: ')
 
     # execute the search
     results = search(query, **search_kwargs)
@@ -111,7 +110,7 @@ def cli_search_and_select(**search_kwargs):
 
     # input next action
     print('Type a number to select, or q to cancel, or n for a new search.')
-    choice = six.moves.input('Choice: ')
+    choice = input('Choice: ')
 
     # switch next action
     if choice=='n': return cli_search_and_select(**search_kwargs)
