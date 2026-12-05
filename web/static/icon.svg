@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Muse icon (original design): headphones with a play symbol
+       on a dark purple to blue gradient.
+       Used as the browser tab icon and for the desktop launcher. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5b21b6"/>
+      <stop offset="1" stop-color="#1e3a8a"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <!-- headband and ear cups -->
+  <path d="M14 41v-7a18 18 0 0 1 36 0v7" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+  <rect x="10" y="37" width="10" height="16" rx="4" fill="#fff"/>
+  <rect x="44" y="37" width="10" height="16" rx="4" fill="#fff"/>
+  <!-- play symbol -->
+  <path d="M28 34l10 6.5-10 6.5z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+</svg>

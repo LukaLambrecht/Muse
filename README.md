@@ -86,6 +86,34 @@ Click the button in the upper right hand corner to show a QR code;
 you can scan this QR code with your phone to connect to the same web server and control Muse from there.
 For devices without a camera, you can enter the shown address manually in the address bar in you web browser.
 
+### Desktop icon
+As an alternative to typing `./muse.sh <options>`, you can install a simple clickable Muse icon,
+which will appear on the desktop and in the application menu.
+To install this icon, run the following command:
+```
+./install-launcher.sh
+```
+
+Clicking the icon does the same as `./muse.sh --mode web --host all`:
+it opens a terminal window (showing the address and QR code) and the web page.
+Close the terminal window to stop Muse.
+Only one instance of the web interface runs at a time:
+clicking the icon again (or running `./muse.sh --mode web` again) while Muse is running
+simply reopens the existing page in the browser.
+Use `./install-launcher.sh --remove` to remove the icon again,
+and rerun `./install-launcher.sh` in case you moved the Muse directory.
+
+### Guidelines for remote access
+Muse was originally meant to run in minimalistic environments,
+in particular a Raspberry Pi with a tiny touchscreen attached.
+
+For setting up Muse (`./install.sh`, `./install-launcher.sh`),
+updating it (e.g. with `git pull`), the easiest way is via wireless ssh access
+over a local network from a computer.
+
+Once set up, no connection is needed and everything can be run with simple taps
+on the Pi's touchscreen.
+
 ### Missing features
 Some missing features that are planned to be added at some point.
 - Adding / inserting a new song to the queue without switching to it right away.

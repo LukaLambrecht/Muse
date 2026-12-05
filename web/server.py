@@ -31,7 +31,9 @@ import errno
 import sys
 import json
 import time
+import fcntl
 import socket
+import tempfile
 import threading
 import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -397,14 +399,103 @@ def get_remote_url(host, port):
     return f'http://{host}:{port}'
 
 
+def get_lock_path():
+    '''
+    Path of the file that makes sure only one Muse web server runs at a time.
+    Preferably in the user's runtime directory (which is cleared on reboot),
+    otherwise in the temporary directory (with the user id in the name,
+    since that one is shared between users).
+    '''
+    directory = os.environ.get('XDG_RUNTIME_DIR') or tempfile.gettempdir()
+    return os.path.join(directory, f'muse-web-{os.getuid()}.lock')
+
+
+def claim_single_instance():
+    '''
+    Try to become the only running Muse web server.
+    Returns:
+    - (lock_file, None) if this process is now the only instance;
+      keep lock_file open for as long as the server runs.
+    - (None, port) if another instance is already running, on that port
+      (port is None if it could not be read).
+    How it works: the lock file is locked with flock, a lock that the
+    operating system releases automatically when the process ends (even after
+    a crash), so a file left over from an earlier run never blocks a new start.
+    The running instance writes its port into the file, for others to read.
+    '''
+    lock_file = open(get_lock_path(), 'a+')
+    try:
+        fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return lock_file, None
+    except BlockingIOError:
+        pass # locked by another instance
+
+    # read the port of the other instance
+    # (retry for a few seconds, in case it is still starting up)
+    for _ in range(50):
+        lock_file.seek(0)
+        content = lock_file.read().strip()
+        if content.isdigit():
+            lock_file.close()
+            return None, int(content)
+        time.sleep(0.1)
+    lock_file.close()
+    return None, None
+
+
+def write_instance_port(lock_file, port):
+    '''
+    Write the port of this instance into the lock file
+    '''
+    lock_file.seek(0)
+    lock_file.truncate()
+    lock_file.write(str(port))
+    lock_file.flush()
+
+
+def has_display():
+    '''
+    Whether there is a graphical session to open a browser in.
+    Without one (e.g. over ssh), python's webbrowser module falls back
+    to text-mode browsers that would take over the terminal.
+    '''
+    return bool(os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))
+
+
 def run_server(host='localhost', port=8765, open_browser=True):
     '''
     Start the web interface and block until Ctrl+C.
+    If Muse is already running, open its page in the browser instead.
     Input arguments:
     - host: 'localhost' (this device only), 'all' (also other devices
       on the local network), or an explicit address.
     - port: port number, or 'auto' to pick the first free one from 8765 upwards.
     - open_browser: whether to open the page in the default browser.
+    '''
+
+    # only one instance at a time: if another one is running,
+    # just (re)open its page and stop here
+    lock_file, running_port = claim_single_instance()
+    if lock_file is None:
+        if running_port is None:
+            print('Muse seems to be running already, but its address could not be found.')
+            return
+        url = f'http://localhost:{running_port}'
+        print(f'Muse is already running, at {url}')
+        if open_browser and has_display():
+            # note: not in a thread like below, since this process exits right away;
+            #       the browser itself is started as an independent process.
+            webbrowser.open(url)
+        return
+
+    # run the server; release the lock when done
+    try: _run_server(lock_file, host=host, port=port, open_browser=open_browser)
+    finally: lock_file.close()
+
+
+def _run_server(lock_file, host='localhost', port=8765, open_browser=True):
+    '''
+    Internal part of run_server, once this process holds the single-instance lock
     '''
 
     # create the server first, so that a port problem
@@ -423,6 +514,7 @@ def run_server(host='localhost', port=8765, open_browser=True):
         return
     server.daemon_threads = True # don't wait for open event streams on exit
     port = server.server_address[1] # the actual port, in case it was picked automatically
+    write_instance_port(lock_file, port) # so a second start can find this one
 
     # initialize the player etc.
     app = MuseWebApp()
@@ -446,11 +538,9 @@ def run_server(host='localhost', port=8765, open_browser=True):
 
     # open the page in the default browser
     # notes:
-    # - only with a graphical session: without one (e.g. over ssh), python
-    #   falls back to text-mode browsers that would take over this terminal.
+    # - only with a graphical session, see has_display.
     # - in a thread, since some browsers only return once they are closed.
-    has_display = os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')
-    if open_browser and has_display:
+    if open_browser and has_display():
         threading.Thread(target=webbrowser.open, args=(local_url,), daemon=True).start()
 
     # run until interrupted

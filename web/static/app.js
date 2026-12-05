@@ -283,6 +283,28 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === '/') { e.preventDefault(); $('search-input').focus(); }
 });
 
+// ------------------------------------------------------------------ //
+// One tab per browser
+// ------------------------------------------------------------------ //
+
+// When Muse is started again while it is already running (e.g. by tapping
+// the desktop icon again), it opens a new tab. That new tab tells older Muse
+// tabs in the same browser to close, so only one remains.
+// Notes:
+// - BroadcastChannel lets tabs of the same site in the same browser talk to
+//   each other; tabs on other devices (e.g. phones) are not affected.
+// - browsers only let a page close itself in some cases (e.g. a tab opened
+//   directly on this page, without browsing history); otherwise the old
+//   tab simply stays open, which is harmless.
+function setupSingleTab() {
+  try {
+    const channel = new BroadcastChannel('muse-tabs');
+    channel.onmessage = (message) => { if (message.data === 'new-tab') window.close(); };
+    channel.postMessage('new-tab'); // not received by this tab itself
+  } catch (err) { /* very old browser, ignore */ }
+}
+
+setupSingleTab();
 connect();
 setupConnect();
 requestAnimationFrame(renderProgress);
