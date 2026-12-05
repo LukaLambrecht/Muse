@@ -20,7 +20,7 @@
 #   POST /api/library/play-song       play one song from the library
 #   POST /api/library/play-selection  play all library songs with a given tag (or all songs)
 #   GET  /api/library/song?ytid=..   fetch whether a song is in the library, its tags, and all tags
-#   POST /api/library/save           add a song to the library, or change its tags
+#   POST /api/library/save           add a song to the library, or change its title and tags
 #   POST /api/library/remove         remove a song from the library
 #
 # The page opens the /api/events stream once (through a GET request),
@@ -190,7 +190,8 @@ class MuseWebApp(object):
         This is used to determine whether the track list should be sent
         to the browser or not (namely only when something changed).
         '''
-        return (self.tracklist.trackidx, tuple(t.ytid for t in list(self.tracklist.tracklist)))
+        # note: titles are included, since they can change (when renamed in the library)
+        return (self.tracklist.trackidx, tuple((t.ytid, t.title) for t in list(self.tracklist.tracklist)))
 
     # ------------------------------------------------------------------ #
     # Actions
@@ -253,12 +254,13 @@ class MuseWebApp(object):
 
     def library_song_info(self, ytid):
         '''
-        Whether a song is in the library, with its tags and date added,
+        Whether a song is in the library, with its title, tags and date added,
         plus all tags in the library (to choose from)
         '''
         song = self.library.songs.get(ytid)
         return {
             'in_library': song is not None,
+            'title': song.title if song is not None else None,
             'tags': sorted(song.tags) if song is not None else [],
             'date': song.date.strftime('%Y-%m-%d') if song is not None else None,
             'all_tags': self.library.get_tag_counts(),
@@ -277,6 +279,14 @@ class MuseWebApp(object):
         if result is not None: return Track.from_searchresult(result)
         return None
 
+    def rename_tracks(self, ytid, title):
+        '''
+        Give the current track and the tracks in the queue with this id a new title
+        '''
+        tracks = list(self.tracklist.tracklist) + [self.player.current_track]
+        for track in tracks:
+            if track is not None and track.ytid == ytid: track.title = title
+
     def remove_library_song(self, ytid):
         '''
         Remove a song from the library.
@@ -290,16 +300,19 @@ class MuseWebApp(object):
         self.notify() # the "in library" status may have changed
         return True
 
-    def save_library_song(self, ytid, tags):
+    def save_library_song(self, ytid, tags, title=None):
         '''
-        Add a song to the library with the given tags,
-        or, if it is already in there, replace its tags with the given ones.
+        Add a song to the library with the given tags and title,
+        or, if it is already in there, replace its tags and title with the given ones.
+        If no title is given, the title of the track is used (for new songs),
+        or the existing title is kept (for songs already in the library).
         Returns 'added' or 'updated', or None if the song is unknown.
         Raises an exception if the library file could not be written.
         '''
         with self._library_lock:
             if ytid in self.library.songs:
                 self.library.set_tags(ytid, tags)
+                if title: self.library.songs[ytid].title = title
                 result = 'updated'
             else:
                 track = self.find_track(ytid)
@@ -308,9 +321,11 @@ class MuseWebApp(object):
                 # fall back to the duration mpv found while playing
                 if duration is None and track is self.player.current_track: duration = self.player.duration
                 if duration is not None: duration = round(duration)
-                self.library.append(Song(ytid, title=track.title, duration=duration, tags=tags))
+                self.library.append(Song(ytid, title=title or track.title, duration=duration, tags=tags))
                 result = 'added'
             self.library.save()
+        # show the new title right away for this song in the player and queue
+        if title: self.rename_tracks(ytid, title)
         self.notify() # the "in library" status may have changed
         return result
 
@@ -421,7 +436,11 @@ class MuseRequestHandler(BaseHTTPRequestHandler):
             if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
                 return self.send_json({'ok': False, 'error': 'invalid tags'}, status=400)
             tags = [t for t in tags if t.strip()] # skip empty tags
-            try: result = self.app.save_library_song(body.get('ytid'), tags)
+            title = body.get('title')
+            if title is not None and not isinstance(title, str):
+                return self.send_json({'ok': False, 'error': 'invalid title'}, status=400)
+            title = ' '.join(title.split()) if title else None # no stray or double spaces
+            try: result = self.app.save_library_song(body.get('ytid'), tags, title=title)
             except Exception as exc:
                 print(f'ERROR: could not save the library: {exc}')
                 return self.send_json({'ok': False, 'error': 'the library could not be saved'}, status=500)

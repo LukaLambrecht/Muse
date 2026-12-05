@@ -356,6 +356,7 @@ let saveYtid = null;        // youtube id of the song being edited
 let saveOriginal = null;    // its tags when the dialog opened (null if not in the library)
 let saveTags = [];          // all existing tags in the library, to choose from
 let saveSelected = new Set();
+let saveOriginalTitle = '';  // title when the dialog opened (library title, or YouTube title)
 
 // Same clean-up as the library does (lowercase, no spaces),
 // so typed tags are compared correctly with existing ones.
@@ -369,7 +370,7 @@ async function openSave() {
   const track = latest && latest.track;
   if (!track) return;
   saveYtid = track.ytid;
-  $('save-song').textContent = track.title;
+  $('save-name').value = track.title;
   $('save-status').textContent = 'Loading…';
   $('save-tags').replaceChildren();
   $('save-new-tags').value = '';
@@ -386,6 +387,8 @@ async function openSave() {
     return;
   }
   saveOriginal = info.in_library ? info.tags : null;
+  saveOriginalTitle = info.in_library ? info.title : track.title;
+  $('save-name').value = saveOriginalTitle;
   saveSelected = new Set(info.tags);
   saveTags = Object.keys(info.all_tags).sort();
   $('save-title').textContent = info.in_library ? 'Edit in library' : 'Add to library';
@@ -427,10 +430,15 @@ function renderSaveTags() {
 function chosenTags() { return [...new Set([...saveSelected, ...newTags()])].sort(); }
 
 // "Add song" is always possible; "Save modifications" only if something changed.
+// An empty title is not allowed.
+function chosenTitle() { return $('save-name').value.trim().replace(/\s+/g, ' '); }
+
 function updateSaveButton() {
+  if (!chosenTitle()) { $('save-submit').disabled = true; return; }
   if (saveOriginal === null) { $('save-submit').disabled = false; return; }
-  const before = [...saveOriginal].sort().join(',');
-  $('save-submit').disabled = chosenTags().join(',') === before;
+  const sameTags = chosenTags().join(',') === [...saveOriginal].sort().join(',');
+  const sameTitle = chosenTitle() === saveOriginalTitle;
+  $('save-submit').disabled = sameTags && sameTitle;
 }
 
 // Removing takes two taps: the first one only changes the button
@@ -476,7 +484,7 @@ async function submitSave() {
     const response = await fetch('/api/library/save', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ytid: saveYtid, tags: chosenTags() }),
+      body: JSON.stringify({ ytid: saveYtid, title: chosenTitle(), tags: chosenTags() }),
     });
     const data = await response.json();
     if (!response.ok) {
@@ -507,6 +515,8 @@ $('btn-save').addEventListener('click', openSave);
 $('save-close').addEventListener('click', closeSave);
 $('save-dialog').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeSave(); });
 $('save-new-tags').addEventListener('input', updateSaveButton);
+$('save-name').addEventListener('input', updateSaveButton);
+$('save-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitSave(); });
 $('save-new-tags').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitSave(); });
 $('save-submit').addEventListener('click', submitSave);
 $('save-remove').addEventListener('click', removeSong);
