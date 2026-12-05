@@ -39,7 +39,7 @@ Type=Application
 Name=Muse
 Comment=Music player (web interface)
 Exec="$MUSE_DIR/muse.sh" --mode web --host all
-Icon=$MUSE_DIR/web/static/icon.svg
+Icon=$MUSE_DIR/web/static/icon.png
 Terminal=true
 Categories=AudioVideo;Audio;Player;
 EOF
