@@ -8,3 +8,6 @@ venv-muse
 # ignore all downloads
 **.webm
 **.mp3
+
+# ignore database
+database

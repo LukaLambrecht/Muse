@@ -19,7 +19,22 @@ class Track(object):
         return str(self.to_dict())
 
     def to_short_string(self):
+        if self.duration is None: return f'{self.title}'
         return f'{self.title} ({self.duration}s)'
+
+    @classmethod
+    def from_song(cls, song):
+        '''
+        Make a Track from a library Song
+        (which only stores the youtube id, so the url is built from it)
+        '''
+        instance = Track(
+            title = song.title,
+            url = f'https://www.youtube.com/watch?v={song.id}',
+            duration = song.duration,
+            ytid = song.id
+        )
+        return instance
 
     @classmethod
     def from_searchresult(self, searchresult):

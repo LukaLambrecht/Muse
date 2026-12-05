@@ -52,6 +52,9 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="search-input" type="search" placeholder="Search YouTube" autocomplete="off" enterkeyhint="search">
       </form>
+        <button id="btn-library" class="round-btn" type="button" aria-label="Library" title="Library">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12M3 12h9M3 18h9M20 16V5l-4 1"/><circle cx="17.5" cy="16.5" r="2.5"/></svg>
+        </button>
         <!-- shown only when other devices can connect -->
         <button id="btn-connect" class="round-btn" type="button" aria-label="Connect another device" title="Connect another device" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h3v3"/></svg>
@@ -83,6 +86,24 @@
       <p>Scan with your phone's camera, or open:</p>
       <p id="connect-url" class="url"></p>
       <button id="connect-close" class="text-btn" type="button">Close</button>
+    </div>
+  </div>
+
+  <!-- library pop-up: saved songs, filtered by tag -->
+  <div id="library-dialog" class="overlay" hidden>
+    <div class="dialog library" role="dialog" aria-modal="true" aria-labelledby="library-title">
+      <div class="dialog-head">
+        <h2 id="library-title">Library</h2>
+        <select id="library-tag" aria-label="Show songs with tag"></select>
+        <button id="library-close" class="round-btn small" type="button" aria-label="Close" title="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <ul id="library-list" class="list"></ul>
+      <div class="dialog-foot">
+        <button id="library-play-song" class="pill-btn" type="button" disabled>Play song</button>
+        <button id="library-play-selection" class="pill-btn primary" type="button" disabled>Play selection</button>
+      </div>
     </div>
   </div>
 

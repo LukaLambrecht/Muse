@@ -87,10 +87,15 @@ class Tracklist(object):
         insert a new track after the current one,
         and point to it.
         '''
-        self.tracklist = self.tracklist[:self.trackidx+1]
-        self.tracklist.append(track)
-        self.trackidx += 1
-        self.check_append_radio()
+        with self._lock:
+            # parse tracks from either a list or a single track
+            tracks_to_add = track if isinstance(track, list) else [track]
+            # remove all tracks in the current list beyond the currently selected one
+            self.tracklist = self.tracklist[:self.trackidx+1]
+            # add tracks
+            for track in tracks_to_add: self.tracklist.append(track)
+            self.trackidx += 1
+            self.check_append_radio()
 
     def fetch_append_radio(self, seed_id, max_append=5):
         '''

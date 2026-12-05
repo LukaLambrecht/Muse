@@ -16,6 +16,9 @@
 #   POST /api/stop         stop playing
 #   GET  /api/connect      fetch address for other devices to connect (null if local only)
 #   GET  /api/qr.svg       fetch address for other devices to connect as a QR code image
+#   GET  /api/library      fetch all saved songs and tags in the library
+#   POST /api/library/play-song       play one song from the library
+#   POST /api/library/play-selection  play all library songs with a given tag (or all songs)
 #
 # The page opens the /api/events stream once (through a GET request),
 # but the server never finishes the response; it writes a new part
@@ -28,6 +31,7 @@
 import io
 import os
 import errno
+import random
 import sys
 import json
 import time
@@ -52,9 +56,11 @@ from python.track import Track
 from python.tracklist import Tracklist
 from python.player import Player
 from python.controller import Controller
+from python.library import Library
 
 
 STATIC_DIR = os.path.join(thisdir, 'static')
+DEFAULT_LIBRARY = os.path.join(topdir, 'database', 'database.json')
 CONTENT_TYPES = {
     '.html': 'text/html; charset=utf-8',
     '.css': 'text/css; charset=utf-8',
@@ -72,13 +78,27 @@ def track_to_dict(track):
     return {'title': track.title, 'duration': track.duration, 'ytid': track.ytid}
 
 
+def load_library(path):
+    '''
+    Load the library of saved songs; an empty one if the file does not exist yet.
+    If the file cannot be read, continue without it (with a warning),
+    rather than refusing to play music altogether.
+    '''
+    try:
+        return Library.from_json(path, allow_missing=True)
+    except Exception as exc:
+        print(f'WARNING: could not load the library from {path}: {exc}')
+        print('Continuing with an empty library.')
+        return Library({}) # note: no file path, so it can never overwrite the broken file
+
+
 class MuseWebApp(object):
     '''
     Holds the player, track list and controller,
     and offers the actions the web page can trigger.
     '''
 
-    def __init__(self, **player_options):
+    def __init__(self, library_path=DEFAULT_LIBRARY, **player_options):
 
         # set up the player, tracklist, and controller.
         # note: same setup as the CLI.
@@ -92,6 +112,9 @@ class MuseWebApp(object):
 
         # search results, by youtube id, so the page only needs to send back an id
         self._known_results = {}
+
+        # library of saved songs
+        self.library = load_library(library_path)
 
         # condition used to wake up the event streams as soon as something changes
         # (on top of the regular once-per-second update for the progress bar)
@@ -177,6 +200,49 @@ class MuseWebApp(object):
         self.notify()
         return True
 
+    def library_info(self):
+        '''
+        All songs in the library (sorted by title) and all tags with their counts
+        '''
+        songs = [{'ytid': song.id, 'title': song.title, 'tags': sorted(song.tags)}
+                 for song in self.library_songs()]
+        return {'songs': songs, 'tags': self.library.get_tag_counts()}
+
+    def library_songs(self, tag=None):
+        '''
+        Library songs that have the given tag (all songs if tag is None),
+        sorted by title, in the same order as shown on the page
+        '''
+        ytids = self.library.select(all_of=[tag] if tag else [])
+        songs = [self.library.songs[ytid] for ytid in ytids]
+        return sorted(songs, key=lambda song: (song.title or '').casefold())
+
+    def play_library(self, songs):
+        '''
+        Play the first of the given library songs, and queue the others after it.
+        Note: this replaces the upcoming tracks in the queue (like a search result does);
+              radio recommendations are only added after the last of these songs.
+        '''
+        if not songs: return False
+        tracks = [Track.from_song(song) for song in songs]
+        with self._command_lock: self.controller.switch(tracks)
+        self.notify()
+        return True
+
+    def play_library_song(self, ytid):
+        song = self.library.songs.get(ytid)
+        if song is None: return False
+        return self.play_library([song])
+
+    def play_library_selection(self, tag=None):
+        '''
+        Play all library songs with the given tag (all songs if tag is None),
+        in random order
+        '''
+        songs = self.library_songs(tag)
+        random.shuffle(songs)
+        return self.play_library(songs)
+
     def run_command(self, name):
         commands = {
             'toggle': self.player.toggle_pause,
@@ -244,6 +310,9 @@ class MuseRequestHandler(BaseHTTPRequestHandler):
             segno.make(self.app.remote_url, micro=False).save(buffer, kind='svg',
                     border=2, dark='#000', light='#fff', omitsize=True, xmldecl=False)
             self.send_bytes(buffer.getvalue(), 'image/svg+xml')
+        elif url.path == '/api/library':
+            # send all saved songs and tags
+            self.send_json(self.app.library_info())
         elif url.path == '/api/search':
             # perform a youtube search and return the result
             query = parse_qs(url.query).get('q', [''])[0].strip()
@@ -262,6 +331,10 @@ class MuseRequestHandler(BaseHTTPRequestHandler):
         name = url.path[len('/api/'):]
         if name == 'play':
             ok = self.app.play(self.read_json().get('ytid'))
+        elif name == 'library/play-song':
+            ok = self.app.play_library_song(self.read_json().get('ytid'))
+        elif name == 'library/play-selection':
+            ok = self.app.play_library_selection(self.read_json().get('tag'))
         else:
             ok = self.app.run_command(name)
         if ok: self.send_json({'ok': True})
@@ -462,7 +535,7 @@ def has_display():
     return bool(os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))
 
 
-def run_server(host='localhost', port=8765, open_browser=True):
+def run_server(host='localhost', port=8765, open_browser=True, library_path=None):
     '''
     Start the web interface and block until Ctrl+C.
     If Muse is already running, open its page in the browser instead.
@@ -471,6 +544,8 @@ def run_server(host='localhost', port=8765, open_browser=True):
       on the local network), or an explicit address.
     - port: port number, or 'auto' to pick the first free one from 8765 upwards.
     - open_browser: whether to open the page in the default browser.
+    - library_path: JSON file with the library of saved songs
+      (default: database/database.json in the Muse directory).
     '''
 
     # only one instance at a time: if another one is running,
@@ -489,11 +564,12 @@ def run_server(host='localhost', port=8765, open_browser=True):
         return
 
     # run the server; release the lock when done
-    try: _run_server(lock_file, host=host, port=port, open_browser=open_browser)
+    try: _run_server(lock_file, host=host, port=port, open_browser=open_browser,
+                     library_path=library_path)
     finally: lock_file.close()
 
 
-def _run_server(lock_file, host='localhost', port=8765, open_browser=True):
+def _run_server(lock_file, host='localhost', port=8765, open_browser=True, library_path=None):
     '''
     Internal part of run_server, once this process holds the single-instance lock
     '''
@@ -517,7 +593,7 @@ def _run_server(lock_file, host='localhost', port=8765, open_browser=True):
     write_instance_port(lock_file, port) # so a second start can find this one
 
     # initialize the player etc.
-    app = MuseWebApp()
+    app = MuseWebApp(library_path=library_path or DEFAULT_LIBRARY)
     MuseRequestHandler.app = app
     app.remote_url = get_remote_url(host, port)
     local_url = f'http://localhost:{port}'

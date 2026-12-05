@@ -59,7 +59,6 @@ class Player(object):
             self._set_state(PlayerState.LOADING)
         self._mpv.pause = False
         self._mpv.play(track.url)
-        print(f'\rNow playing {track.to_short_string()}')
 
     def pause(self):
         if self._state is PlayerState.PLAYING:
@@ -111,6 +110,10 @@ class Player(object):
     def _register_mpv_callbacks(self):
         @self._mpv.event_callback("file-loaded")
         def _on_file_loaded(_event):
+            # note: the "Now playing" line is printed here rather than in play(),
+            #       since loading can take a while (especially for long files)
+            track = self._track
+            if track is not None: print(f'\rNow playing {track.to_short_string()}')
             self._set_state(
                 PlayerState.PAUSED if self._mpv.pause
                 else PlayerState.PLAYING

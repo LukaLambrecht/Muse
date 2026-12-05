@@ -60,8 +60,9 @@ async function post(path, body = {}) {
   }
 }
 
-function makeItem(track, onClick) {
-  // Make one row in the queue or results list.
+function makeItem(track, onClick, subText = null) {
+  // Make one row in the queue, results or library list.
+  // The second line shows subText, or else the duration (if known).
   // Built with textContent (not innerHTML) so titles can't inject markup.
   const li = document.createElement('li');
   li.className = 'item';
@@ -76,7 +77,7 @@ function makeItem(track, onClick) {
   name.textContent = track.title;
   const sub = document.createElement('div');
   sub.className = 'sub';
-  sub.textContent = formatTime(track.duration);
+  sub.textContent = subText ?? (track.duration != null ? formatTime(track.duration) : '');
   text.append(name, sub);
   li.append(img, text);
   if (onClick) {
@@ -252,8 +253,104 @@ function openConnect() { $('connect-dialog').hidden = false; }
 function closeConnect() { $('connect-dialog').hidden = true; }
 
 // ------------------------------------------------------------------ //
+// Library of saved songs
+// ------------------------------------------------------------------ //
+
+// The library is fetched from the server each time the dialog opens
+// (it is small, and this way it is always up to date).
+// Filtering by tag is done here in the page; the server repeats the same
+// selection when "Play selection" is pressed, so only the tag is sent back.
+let library = { songs: [], tags: {} };
+let libraryTag = '';         // selected tag ('' means all songs)
+let librarySelected = null;  // youtube id of the selected song, or null
+
+async function openLibrary() {
+  $('library-dialog').hidden = false;
+  showLibraryHint('Loading…');
+  try {
+    library = await (await fetch('/api/library')).json();
+  } catch (err) {
+    showLibraryHint('Could not reach Muse.');
+    return;
+  }
+  // keep the previous tag if it still exists
+  if (!(libraryTag in library.tags)) libraryTag = '';
+  renderLibraryTags();
+  renderLibrary();
+}
+
+function closeLibrary() { $('library-dialog').hidden = true; }
+
+function showLibraryHint(text) {
+  const hint = document.createElement('p');
+  hint.className = 'hint';
+  hint.textContent = text;
+  $('library-list').replaceChildren(hint);
+}
+
+// Fill the tag drop-down: "All songs", then all tags alphabetically, with counts.
+function renderLibraryTags() {
+  const select = $('library-tag');
+  select.replaceChildren();
+  const all = new Option(`All songs (${library.songs.length})`, '');
+  select.append(all);
+  for (const tag of Object.keys(library.tags).sort()) {
+    select.append(new Option(`${tag} (${library.tags[tag]})`, tag));
+  }
+  select.value = libraryTag;
+}
+
+function filteredSongs() {
+  if (!libraryTag) return library.songs;
+  return library.songs.filter((song) => song.tags.includes(libraryTag));
+}
+
+function renderLibrary() {
+  const songs = filteredSongs();
+  // forget the selected song if it is no longer shown
+  if (!songs.some((song) => song.ytid === librarySelected)) librarySelected = null;
+
+  const list = $('library-list');
+  if (library.songs.length === 0) showLibraryHint('No saved songs yet.');
+  else {
+    list.replaceChildren();
+    for (const song of songs) {
+      // tapping a song selects it (or deselects it when tapped again)
+      const item = makeItem(song, () => {
+        librarySelected = librarySelected === song.ytid ? null : song.ytid;
+        renderLibrary();
+      }, song.tags.join(' · '));
+      item.classList.toggle('selected', song.ytid === librarySelected);
+      list.append(item);
+    }
+  }
+
+  $('library-play-song').disabled = librarySelected === null;
+  $('library-play-selection').disabled = songs.length === 0;
+  $('library-play-selection').textContent = `Play selection (${songs.length})`;
+}
+
+async function playLibrarySong() {
+  if (librarySelected === null) return;
+  closeLibrary();
+  await post('/api/library/play-song', { ytid: librarySelected });
+}
+
+async function playLibrarySelection() {
+  closeLibrary();
+  await post('/api/library/play-selection', { tag: libraryTag || null });
+}
+
+// ------------------------------------------------------------------ //
 // Wiring
 // ------------------------------------------------------------------ //
+
+$('btn-library').addEventListener('click', openLibrary);
+$('library-close').addEventListener('click', closeLibrary);
+$('library-dialog').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeLibrary(); });
+$('library-tag').addEventListener('change', (e) => { libraryTag = e.target.value; renderLibrary(); });
+$('library-play-song').addEventListener('click', playLibrarySong);
+$('library-play-selection').addEventListener('click', playLibrarySelection);
 
 $('btn-connect').addEventListener('click', openConnect);
 $('connect-close').addEventListener('click', closeConnect);
@@ -272,7 +369,9 @@ $('search-form').addEventListener('submit', (e) => {
 
 // keyboard shortcuts (when not typing in the search box)
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !$('connect-dialog').hidden) { closeConnect(); return; }
+  // while a pop-up is open: Escape closes it, other shortcuts are off
+  if (!$('connect-dialog').hidden) { if (e.key === 'Escape') closeConnect(); return; }
+  if (!$('library-dialog').hidden) { if (e.key === 'Escape') closeLibrary(); return; }
   if (e.target.tagName === 'INPUT') {
     if (e.key === 'Escape') { e.target.blur(); closeResults(); }
     return;

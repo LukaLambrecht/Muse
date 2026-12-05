@@ -46,8 +46,18 @@ class Controller(object):
         Note: this clears all tracks beyond the current one from the queue,
               and switches from the current one to the new one.
         '''
-        self.tracklist.switch(track)
-        self.player.play(track)
+        # parse tracks from either a list or a single track
+        if isinstance(track, list):
+            # in case an empty list was provided, do nothing.
+            if len(track) == 0: return
+            tracks = track
+            firsttrack = track[0]
+        else:
+            tracks = [track]
+            firsttrack = track
+        # make the switch
+        self.tracklist.switch(tracks)
+        self.player.play(firsttrack)
 
     def insert(self, track, switch=False):
         '''

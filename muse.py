@@ -25,13 +25,20 @@ if __name__=='__main__':
                         +' Default: "auto".')
     parser.add_argument('--no-browser', action='store_true',
                         help='web mode only: do not open the page in a browser automatically')
+    parser.add_argument('--library', default=None,
+                        help='JSON file with the library of saved songs (web mode only, for now).'
+                        +' If the file does not exist, Muse starts with an empty library.'
+                        +' Note: when started with muse.sh, relative paths are relative'
+                        +' to the Muse directory.'
+                        +' Default: database/database.json in the Muse directory.')
     args = parser.parse_args()
 
     # start the requested interface
     # (imported here, so each mode only loads what it needs)
     if args.mode == 'web':
         from web.server import run_server
-        run_server(host=args.host, port=args.port, open_browser=not args.no_browser)
+        run_server(host=args.host, port=args.port, open_browser=not args.no_browser,
+                   library_path=args.library)
     else:
         from cli.musecli import musecli_main
         musecli_main()

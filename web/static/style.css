@@ -13,6 +13,7 @@
   --accent: #8f7cff;
   --accent-text: #ffffff;
   --radius: 16px;
+  color-scheme: dark; /* dark native scrollbars and drop-down menus */
   --font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
 }
 
@@ -249,6 +250,54 @@ button { font: inherit; color: inherit; }
   border-radius: 12px;
   background: #fff;
 }
+
+/* ---------- library dialog ---------- */
+
+/* larger than the connect dialog; only the song list scrolls */
+.dialog.library {
+  width: min(100%, 520px);
+  height: min(100%, 640px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 20px;
+  text-align: left;
+}
+.dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dialog-head h2 { margin: 0 auto 0 0; }
+.round-btn.small { width: 40px; height: 40px; }
+.round-btn.small svg { width: 18px; height: 18px; }
+#library-tag {
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+#library-tag option { background: #1c1d22; color: var(--text); }
+#library-list { flex: 1; min-height: 0; overflow-y: auto; margin: 12px -8px; }
+.item.selected, .item.selected:hover { background: rgba(143, 124, 255, 0.25); }
+.dialog-foot { display: flex; flex-wrap: wrap; gap: 8px; }
+.dialog-foot .pill-btn { flex: 1 1 auto; padding: 0 14px; white-space: nowrap; }
+.pill-btn {
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 22px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 0.95rem;
+  transition: background 0.15s ease, filter 0.15s ease;
+}
+.pill-btn:hover { background: var(--surface-hover); }
+.pill-btn.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.pill-btn.primary:hover { filter: brightness(1.1); }
+.pill-btn:disabled { opacity: 0.4; cursor: default; filter: none; }
 
 /* ---------- lists ---------- */
 
