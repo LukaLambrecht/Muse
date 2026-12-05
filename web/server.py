@@ -19,6 +19,9 @@
 #   GET  /api/library      fetch all saved songs and tags in the library
 #   POST /api/library/play-song       play one song from the library
 #   POST /api/library/play-selection  play all library songs with a given tag (or all songs)
+#   GET  /api/library/song?ytid=..   fetch whether a song is in the library, its tags, and all tags
+#   POST /api/library/save           add a song to the library, or change its tags
+#   POST /api/library/remove         remove a song from the library
 #
 # The page opens the /api/events stream once (through a GET request),
 # but the server never finishes the response; it writes a new part
@@ -56,7 +59,7 @@ from python.track import Track
 from python.tracklist import Tracklist
 from python.player import Player
 from python.controller import Controller
-from python.library import Library
+from python.library import Library, Song
 
 
 STATIC_DIR = os.path.join(thisdir, 'static')
@@ -114,7 +117,10 @@ class MuseWebApp(object):
         self._known_results = {}
 
         # library of saved songs
+        # (with its own lock, so that a change and the following save
+        #  are done together, even if several devices save at once)
         self.library = load_library(library_path)
+        self._library_lock = threading.Lock()
 
         # condition used to wake up the event streams as soon as something changes
         # (on top of the regular once-per-second update for the progress bar)
@@ -171,6 +177,8 @@ class MuseWebApp(object):
             'trackidx': self.tracklist.trackidx,
             'fetching': self.tracklist.is_fetching(),
             'error': self.last_error,
+            # whether the current track is in the library (shown on the "save" button)
+            'in_library': track is not None and track.ytid in self.library.songs,
         }
         if include_tracklist:
             info['tracklist'] = [track_to_dict(t) for t in list(self.tracklist.tracklist)]
@@ -243,6 +251,69 @@ class MuseWebApp(object):
         random.shuffle(songs)
         return self.play_library(songs)
 
+    def library_song_info(self, ytid):
+        '''
+        Whether a song is in the library, with its tags and date added,
+        plus all tags in the library (to choose from)
+        '''
+        song = self.library.songs.get(ytid)
+        return {
+            'in_library': song is not None,
+            'tags': sorted(song.tags) if song is not None else [],
+            'date': song.date.strftime('%Y-%m-%d') if song is not None else None,
+            'all_tags': self.library.get_tag_counts(),
+        }
+
+    def find_track(self, ytid):
+        '''
+        Find a track the page may refer to (current track, queue, or search results),
+        for its title and duration
+        '''
+        track = self.player.current_track
+        if track is not None and track.ytid == ytid: return track
+        for track in list(self.tracklist.tracklist):
+            if track.ytid == ytid: return track
+        result = self._known_results.get(ytid)
+        if result is not None: return Track.from_searchresult(result)
+        return None
+
+    def remove_library_song(self, ytid):
+        '''
+        Remove a song from the library.
+        Returns False if the song is not in the library.
+        Raises an exception if the library file could not be written.
+        '''
+        with self._library_lock:
+            if ytid not in self.library.songs: return False
+            self.library.remove(ytid)
+            self.library.save()
+        self.notify() # the "in library" status may have changed
+        return True
+
+    def save_library_song(self, ytid, tags):
+        '''
+        Add a song to the library with the given tags,
+        or, if it is already in there, replace its tags with the given ones.
+        Returns 'added' or 'updated', or None if the song is unknown.
+        Raises an exception if the library file could not be written.
+        '''
+        with self._library_lock:
+            if ytid in self.library.songs:
+                self.library.set_tags(ytid, tags)
+                result = 'updated'
+            else:
+                track = self.find_track(ytid)
+                if track is None: return None
+                duration = track.duration
+                # fall back to the duration mpv found while playing
+                if duration is None and track is self.player.current_track: duration = self.player.duration
+                if duration is not None: duration = round(duration)
+                self.library.append(Song(ytid, title=track.title, duration=duration, tags=tags))
+                result = 'added'
+            self.library.save()
+        self.notify() # the "in library" status may have changed
+        return result
+
     def run_command(self, name):
         commands = {
             'toggle': self.player.toggle_pause,
@@ -313,6 +384,10 @@ class MuseRequestHandler(BaseHTTPRequestHandler):
         elif url.path == '/api/library':
             # send all saved songs and tags
             self.send_json(self.app.library_info())
+        elif url.path == '/api/library/song':
+            # send the library info of one song
+            ytid = parse_qs(url.query).get('ytid', [''])[0]
+            self.send_json(self.app.library_song_info(ytid))
         elif url.path == '/api/search':
             # perform a youtube search and return the result
             query = parse_qs(url.query).get('q', [''])[0].strip()
@@ -335,6 +410,23 @@ class MuseRequestHandler(BaseHTTPRequestHandler):
             ok = self.app.play_library_song(self.read_json().get('ytid'))
         elif name == 'library/play-selection':
             ok = self.app.play_library_selection(self.read_json().get('tag'))
+        elif name == 'library/remove':
+            try: ok = self.app.remove_library_song(self.read_json().get('ytid'))
+            except Exception as exc:
+                print(f'ERROR: could not save the library: {exc}')
+                return self.send_json({'ok': False, 'error': 'the library could not be saved'}, status=500)
+        elif name == 'library/save':
+            body = self.read_json()
+            tags = body.get('tags') or []
+            if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+                return self.send_json({'ok': False, 'error': 'invalid tags'}, status=400)
+            tags = [t for t in tags if t.strip()] # skip empty tags
+            try: result = self.app.save_library_song(body.get('ytid'), tags)
+            except Exception as exc:
+                print(f'ERROR: could not save the library: {exc}')
+                return self.send_json({'ok': False, 'error': 'the library could not be saved'}, status=500)
+            if result is None: return self.send_json({'ok': False}, status=404)
+            return self.send_json({'ok': True, 'result': result})
         else:
             ok = self.app.run_command(name)
         if ok: self.send_json({'ok': True})

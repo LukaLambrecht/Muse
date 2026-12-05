@@ -180,6 +180,13 @@ body::before {
 .ctl.main:hover { background: var(--accent); filter: brightness(1.1); }
 .ctl:disabled { opacity: 0.35; cursor: default; }
 
+/* smaller outlined button next to the controls: add to library */
+.ctl.side, .ctl-spacer { width: 44px; height: 44px; flex: none; }
+.ctl.side svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ctl.side.saved { color: var(--accent); }
+.ctl.side.saved .bookmark { fill: currentColor; }
+.ctl.side.saved .plus { display: none; }
+
 /* ---------- search ---------- */
 
 .side { min-width: 0; }
@@ -312,7 +319,60 @@ body::before {
 .pill-btn:hover { background: var(--surface-hover); }
 .pill-btn.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
 .pill-btn.primary:hover { filter: brightness(1.1); }
+.pill-btn.danger { color: #ff8a8a; }
+.pill-btn.danger.armed { background: #b43c4c; color: #fff; border-color: transparent; }
 .pill-btn:disabled { opacity: 0.4; cursor: default; filter: none; }
+
+/* ---------- save (add to library) dialog ---------- */
+
+.dialog.save {
+  width: min(100%, 520px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 20px;
+  text-align: left;
+}
+.dialog.save .save-song { margin: 12px 0 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.dialog.save .save-status { margin: 4px 0 0; }
+.section-label {
+  margin: 18px 0 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+/* tags to pick from; scrolls if there are many */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; min-height: 0; overflow-y: auto; padding: 2px; }
+.chips .hint { margin: 0; }
+.chip {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 0.9rem;
+  transition: background 0.15s ease;
+}
+.chip:hover { background: var(--surface-hover); }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.text-input {
+  width: 100%;
+  height: 44px;
+  margin: 14px 0 16px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+  outline: none;
+}
+.text-input:focus { border-color: var(--accent); }
+.text-input::placeholder { color: var(--text-dim); }
 
 /* ---------- lists ---------- */
 

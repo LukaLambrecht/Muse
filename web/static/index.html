@@ -32,6 +32,8 @@
       </div>
 
       <div class="controls">
+        <!-- empty space of the same width as the save button, to keep play/pause centered -->
+        <span class="ctl-spacer" aria-hidden="true"></span>
         <button id="btn-prev" class="ctl" aria-label="Previous">
           <svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>
         </button>
@@ -41,6 +43,10 @@
         </button>
         <button id="btn-next" class="ctl" aria-label="Next">
           <svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>
+        </button>
+        <!-- add the current song to the library (filled when it is in there already) -->
+        <button id="btn-save" class="ctl side" aria-label="Add to library" title="Add to library" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="bookmark" d="M6 3.5h12v17l-6-4-6 4z"/><path class="plus" d="M12 7.5v5M9.5 10h5"/></svg>
         </button>
       </div>
     </section>
@@ -103,6 +109,29 @@
       <div class="dialog-foot">
         <button id="library-play-song" class="pill-btn" type="button" disabled>Play song</button>
         <button id="library-play-selection" class="pill-btn primary" type="button" disabled>Play selection</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- "add to library" pop-up: tags of the current song -->
+  <div id="save-dialog" class="overlay" hidden>
+    <div class="dialog save" role="dialog" aria-modal="true" aria-labelledby="save-title">
+      <div class="dialog-head">
+        <h2 id="save-title">Add to library</h2>
+        <button id="save-close" class="round-btn small" type="button" aria-label="Close" title="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <p id="save-song" class="save-song"></p>
+      <p id="save-status" class="save-status"></p>
+      <h3 class="section-label">Tags</h3>
+      <div id="save-tags" class="chips"></div>
+      <input id="save-new-tags" class="text-input" type="text" placeholder="New tags, separated by commas"
+             autocomplete="off" autocapitalize="off" enterkeyhint="done">
+      <div class="dialog-foot">
+        <!-- only for songs in the library; asks for a second tap to confirm -->
+        <button id="save-remove" class="pill-btn danger" type="button" hidden>Remove from library</button>
+        <button id="save-submit" class="pill-btn primary" type="button">Add song</button>
       </div>
     </div>
   </div>

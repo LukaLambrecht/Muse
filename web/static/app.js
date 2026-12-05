@@ -142,6 +142,11 @@ function render(state) {
   $('btn-toggle').disabled = !(playing || paused);
   $('btn-prev').disabled = !track && state.trackidx <= 0;
   $('btn-next').disabled = state.trackidx >= tracklist.length - 1 && !state.fetching;
+  $('btn-save').disabled = !track;
+  $('btn-save').classList.toggle('saved', !!state.in_library);
+  const saveLabel = state.in_library ? 'In library (edit tags)' : 'Add to library';
+  $('btn-save').setAttribute('aria-label', saveLabel);
+  $('btn-save').title = saveLabel;
 
   // error notifications
   if (state.error && state.error.time !== lastErrorTime) {
@@ -342,6 +347,152 @@ async function playLibrarySelection() {
 }
 
 // ------------------------------------------------------------------ //
+// Adding the current song to the library (or changing its tags)
+// ------------------------------------------------------------------ //
+
+// The song is fixed when the dialog opens, so it does not change
+// under the user's hands if the track ends in the meantime.
+let saveYtid = null;        // youtube id of the song being edited
+let saveOriginal = null;    // its tags when the dialog opened (null if not in the library)
+let saveTags = [];          // all existing tags in the library, to choose from
+let saveSelected = new Set();
+
+// Same clean-up as the library does (lowercase, no spaces),
+// so typed tags are compared correctly with existing ones.
+function cleanTag(tag) { return tag.trim().replace(/\s+/g, '').toLowerCase(); }
+
+function newTags() {
+  return $('save-new-tags').value.split(',').map(cleanTag).filter((tag) => tag);
+}
+
+async function openSave() {
+  const track = latest && latest.track;
+  if (!track) return;
+  saveYtid = track.ytid;
+  $('save-song').textContent = track.title;
+  $('save-status').textContent = 'Loading…';
+  $('save-tags').replaceChildren();
+  $('save-new-tags').value = '';
+  $('save-submit').disabled = true;
+  $('save-remove').hidden = true;
+  disarmRemove();
+  $('save-dialog').hidden = false;
+
+  let info;
+  try {
+    info = await (await fetch(`/api/library/song?ytid=${encodeURIComponent(saveYtid)}`)).json();
+  } catch (err) {
+    $('save-status').textContent = 'Could not reach Muse.';
+    return;
+  }
+  saveOriginal = info.in_library ? info.tags : null;
+  saveSelected = new Set(info.tags);
+  saveTags = Object.keys(info.all_tags).sort();
+  $('save-title').textContent = info.in_library ? 'Edit in library' : 'Add to library';
+  $('save-status').textContent = info.in_library ? `In your library (added ${info.date})` : 'Not in your library yet';
+  $('save-submit').textContent = info.in_library ? 'Save modifications' : 'Add song';
+  $('save-remove').hidden = !info.in_library;
+  renderSaveTags();
+}
+
+function closeSave() { $('save-dialog').hidden = true; }
+
+// One toggle button ("chip") per existing tag; selected ones are highlighted.
+function renderSaveTags() {
+  const box = $('save-tags');
+  box.replaceChildren();
+  if (saveTags.length === 0) {
+    const hint = document.createElement('p');
+    hint.className = 'hint';
+    hint.textContent = 'No tags yet; add new ones below.';
+    box.append(hint);
+  }
+  for (const tag of saveTags) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'chip';
+    chip.textContent = tag;
+    chip.setAttribute('aria-pressed', saveSelected.has(tag));
+    chip.addEventListener('click', () => {
+      if (saveSelected.has(tag)) saveSelected.delete(tag);
+      else saveSelected.add(tag);
+      chip.setAttribute('aria-pressed', saveSelected.has(tag));
+      updateSaveButton();
+    });
+    box.append(chip);
+  }
+  updateSaveButton();
+}
+
+function chosenTags() { return [...new Set([...saveSelected, ...newTags()])].sort(); }
+
+// "Add song" is always possible; "Save modifications" only if something changed.
+function updateSaveButton() {
+  if (saveOriginal === null) { $('save-submit').disabled = false; return; }
+  const before = [...saveOriginal].sort().join(',');
+  $('save-submit').disabled = chosenTags().join(',') === before;
+}
+
+// Removing takes two taps: the first one only changes the button
+// into a confirmation, which resets itself after a few seconds.
+let removeArmed = false;
+let removeTimer = null;
+
+function disarmRemove() {
+  removeArmed = false;
+  clearTimeout(removeTimer);
+  $('save-remove').classList.remove('armed');
+  $('save-remove').textContent = 'Remove from library';
+}
+
+async function removeSong() {
+  if (!removeArmed) {
+    removeArmed = true;
+    $('save-remove').classList.add('armed');
+    $('save-remove').textContent = 'Tap again to remove';
+    removeTimer = setTimeout(disarmRemove, 3000);
+    return;
+  }
+  disarmRemove();
+  try {
+    const response = await fetch('/api/library/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ytid: saveYtid }),
+    });
+    const data = await response.json();
+    if (!response.ok) { toast(data.error ? `Not removed: ${data.error}` : 'Not removed'); return; }
+    closeSave();
+    toast('Removed from library');
+  } catch (err) {
+    toast('Could not reach Muse');
+  }
+}
+
+async function submitSave() {
+  if ($('save-submit').disabled) return;
+  $('save-submit').disabled = true;
+  try {
+    const response = await fetch('/api/library/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ytid: saveYtid, tags: chosenTags() }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      toast(data.error ? `Not saved: ${data.error}` : 'Not saved');
+      $('save-submit').disabled = false;
+      return;
+    }
+    closeSave();
+    toast(data.result === 'added' ? 'Added to library' : 'Library updated');
+  } catch (err) {
+    toast('Could not reach Muse');
+    $('save-submit').disabled = false;
+  }
+}
+
+// ------------------------------------------------------------------ //
 // Wiring
 // ------------------------------------------------------------------ //
 
@@ -351,6 +502,14 @@ $('library-dialog').addEventListener('click', (e) => { if (e.target === e.curren
 $('library-tag').addEventListener('change', (e) => { libraryTag = e.target.value; renderLibrary(); });
 $('library-play-song').addEventListener('click', playLibrarySong);
 $('library-play-selection').addEventListener('click', playLibrarySelection);
+
+$('btn-save').addEventListener('click', openSave);
+$('save-close').addEventListener('click', closeSave);
+$('save-dialog').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeSave(); });
+$('save-new-tags').addEventListener('input', updateSaveButton);
+$('save-new-tags').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitSave(); });
+$('save-submit').addEventListener('click', submitSave);
+$('save-remove').addEventListener('click', removeSong);
 
 $('btn-connect').addEventListener('click', openConnect);
 $('connect-close').addEventListener('click', closeConnect);
@@ -372,6 +531,7 @@ document.addEventListener('keydown', (e) => {
   // while a pop-up is open: Escape closes it, other shortcuts are off
   if (!$('connect-dialog').hidden) { if (e.key === 'Escape') closeConnect(); return; }
   if (!$('library-dialog').hidden) { if (e.key === 'Escape') closeLibrary(); return; }
+  if (!$('save-dialog').hidden) { if (e.key === 'Escape') closeSave(); return; }
   if (e.target.tagName === 'INPUT') {
     if (e.key === 'Escape') { e.target.blur(); closeResults(); }
     return;
