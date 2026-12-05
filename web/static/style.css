@@ -4,7 +4,10 @@
 */
 
 :root {
-  --bg: #101114;
+  --bg: #15132e; /* solid fallback, e.g. when scrolling past the edges */
+  /* dark version of the logo's blue-to-purple gradient */
+  --bg-gradient: linear-gradient(135deg, #0b2150 0%, #1a1748 50%, #3a1150 100%);
+  --dialog-bg: #1c1936;
   --surface: rgba(255, 255, 255, 0.06);
   --surface-hover: rgba(255, 255, 255, 0.11);
   --border: rgba(255, 255, 255, 0.08);
@@ -22,17 +25,29 @@
 html, body {
   margin: 0;
   height: 100%;
-  background: var(--bg);
   color: var(--text);
   font-family: var(--font);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
 
+/* solid colour on html only: a background on body would cover the gradient layer */
+html { background: var(--bg); }
+
 button { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 
 /* ---------- background ---------- */
+
+/* the gradient sits on a fixed layer behind everything (rather than on
+   the body itself), so it always fills the window, also on phones */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background: var(--bg-gradient);
+}
 
 #backdrop {
   position: fixed;
@@ -49,7 +64,7 @@ button { font: inherit; color: inherit; }
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(16,17,20,0.2), rgba(16,17,20,0.85));
+  background: linear-gradient(180deg, rgba(21,19,46,0.2), rgba(21,19,46,0.85));
 }
 
 /* ---------- layout ---------- */
@@ -232,7 +247,7 @@ button { font: inherit; color: inherit; }
   overflow-y: auto;
   padding: 24px;
   border-radius: 20px;
-  background: #1c1d22;
+  background: var(--dialog-bg);
   border: 1px solid var(--border);
   text-align: center;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
@@ -279,7 +294,7 @@ button { font: inherit; color: inherit; }
   font-size: 0.9rem;
   cursor: pointer;
 }
-#library-tag option { background: #1c1d22; color: var(--text); }
+#library-tag option { background: var(--dialog-bg); color: var(--text); }
 #library-list { flex: 1; min-height: 0; overflow-y: auto; margin: 12px -8px; }
 .item.selected, .item.selected:hover { background: rgba(143, 124, 255, 0.25); }
 .dialog-foot { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -348,5 +363,5 @@ button { font: inherit; color: inherit; }
   font-size: 0.9rem;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
 }
-#toast { bottom: 24px; background: #2a2b31; }
+#toast { bottom: 24px; background: #2a2648; }
 #offline { top: 16px; background: #5a2a2a; }
