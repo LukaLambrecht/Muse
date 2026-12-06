@@ -36,17 +36,35 @@ def customize_player(player):
 
 def search_and_play(controller):
     '''
-    Search a song and start to play it
+    Search a song and start to play it.
+    Note: extended to also allow adding/inserting in the queue
+          without starting to play it right away.
     '''
 
     # search track 
     searchresult = cli_search_and_select()
     if searchresult is None: return
-    track = Track.from_searchresult(searchresult)
+    song, action = searchresult
+    track = Track.from_searchresult(song)
     
     # start playing selected track
     # note: this will stop any track that might have been playing already
-    controller.switch(track)
+    if action == 'switch':
+        controller.switch(track)
+        return
+
+    # other options
+    elif action == 'append':
+        controller.append(track)
+        return
+    elif action == 'insert':
+        controller.insert(track)
+        return
+
+    # fallback if action not recognized
+    else:
+        msg = f'Error: action "{action}" not recognized; skipping.'
+        print(msg)
 
 
 def view_tracklist(tracklist, past_window=None, future_window=None):

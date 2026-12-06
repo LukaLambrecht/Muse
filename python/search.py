@@ -99,7 +99,7 @@ def cli_search_and_select(**search_kwargs):
     '''
 
     # input search query
-    query = input('Search: ')
+    query = input('Search:> ')
 
     # execute the search
     results = search(query, **search_kwargs)
@@ -109,10 +109,25 @@ def cli_search_and_select(**search_kwargs):
     for idx, result in enumerate(results): print(f'{idx+1}: {result.to_short_string()}')
 
     # input next action
-    print('Type a number to select, or q to cancel, or n for a new search.')
-    choice = input('Choice: ')
+    actions = 'Actions:\n'
+    actions += '  - <number>   -> select this song and switch to it.\n'
+    actions += '  - <number> a -> append to queue.\n'
+    actions += '  - <number> i -> insert in queue.\n'
+    actions += '  - q          -> cancel.\n'
+    actions += '  - n          -> new search.'
+    print(actions)
+    choice = input('Choice:> ')
+    choice = choice.strip(' \n\t').lower()
+    flavour = None
+    if ' ' in choice: choice, flavour = choice.split(' ', 1)
 
     # switch next action
     if choice=='n': return cli_search_and_select(**search_kwargs)
     elif choice=='q': return None
-    else: return results[int(choice)-1]
+    else:
+        songidx = int(choice) - 1
+        song = results[songidx]
+        action = 'switch'
+        if flavour == 'a': action = 'append'
+        elif flavour == 'i': action = 'insert'
+        return (song, action)
