@@ -113,6 +113,18 @@
     </div>
   </div>
 
+  <!-- menu for a search result: play it now, or add it to the queue -->
+  <div id="result-menu" class="overlay" hidden>
+    <div class="dialog menu" role="dialog" aria-modal="true" aria-labelledby="result-menu-title">
+      <p id="result-menu-title" class="menu-title"></p>
+      <button class="menu-btn primary" type="button" data-action="play">Play</button>
+      <button class="menu-btn" type="button" data-action="end">Add to queue</button>
+      <button class="menu-btn" type="button" data-action="next">Insert in queue</button>
+      <button class="menu-btn" type="button" data-action="before-radio">Insert before radio</button>
+      <button id="result-menu-cancel" class="text-btn" type="button">Cancel</button>
+    </div>
+  </div>
+
   <!-- "add to library" pop-up: tags of the current song -->
   <div id="save-dialog" class="overlay" hidden>
     <div class="dialog save" role="dialog" aria-modal="true" aria-labelledby="save-title">

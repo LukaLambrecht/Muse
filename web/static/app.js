@@ -159,7 +159,12 @@ function renderQueue(state) {
   const queue = $('queue');
   queue.replaceChildren();
   const upcoming = tracklist.slice(state.trackidx + 1);
-  for (const track of upcoming) queue.append(makeItem(track, null));
+  for (const track of upcoming) {
+    // every queue item gets a box; added by a user (search or library) or automatically (radio)
+    const item = makeItem(track, null);
+    item.classList.add('queued', track.origin === 'radio' ? 'auto' : 'manual');
+    queue.append(item);
+  }
   $('queue-head').hidden = upcoming.length === 0;
 }
 
@@ -219,16 +224,53 @@ async function runSearch(query) {
     if (!response.ok) { hint.textContent = 'Search failed.'; results.append(hint); return; }
     if (data.length === 0) { hint.textContent = 'No results.'; results.append(hint); return; }
     for (const result of data) {
-      results.append(makeItem(result, () => {
-        post('/api/play', { ytid: result.ytid });
-        closeResults();
-        $('search-input').value = '';
-        $('search-input').blur();
-      }));
+      results.append(makeItem(result, () => openResultMenu(result)));
     }
   } catch (err) {
     hint.textContent = 'Could not reach Muse.';
     results.replaceChildren(hint);
+  }
+}
+
+// Menu for a search result: play it right away (replacing the upcoming
+// tracks, as before), or add it to the queue in one of three places.
+// Every option goes back to the queue view (like the results' Close button).
+let menuResult = null;
+
+function openResultMenu(result) {
+  menuResult = result;
+  $('result-menu-title').textContent = result.title;
+  $('result-menu').hidden = false;
+}
+
+function closeResultMenu() { $('result-menu').hidden = true; }
+
+const QUEUE_MESSAGES = {
+  'end': 'Added to the end of the queue',
+  'next': 'Plays next',
+  'before-radio': 'Added before the radio songs',
+};
+
+async function resultAction(action) {
+  const result = menuResult;
+  closeResultMenu();
+  if (!result) return;
+  closeResults();
+  $('search-input').blur();
+  if (action === 'play') {
+    post('/api/play', { ytid: result.ytid });
+    $('search-input').value = '';
+    return;
+  }
+  try {
+    const response = await fetch('/api/queue', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ytid: result.ytid, where: action }),
+    });
+    toast(response.ok ? QUEUE_MESSAGES[action] : 'Could not add to the queue');
+  } catch (err) {
+    toast('Could not reach Muse');
   }
 }
 
@@ -511,6 +553,12 @@ $('library-tag').addEventListener('change', (e) => { libraryTag = e.target.value
 $('library-play-song').addEventListener('click', playLibrarySong);
 $('library-play-selection').addEventListener('click', playLibrarySelection);
 
+for (const button of document.querySelectorAll('#result-menu .menu-btn')) {
+  button.addEventListener('click', () => resultAction(button.dataset.action));
+}
+$('result-menu-cancel').addEventListener('click', closeResultMenu);
+$('result-menu').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeResultMenu(); });
+
 $('btn-save').addEventListener('click', openSave);
 $('save-close').addEventListener('click', closeSave);
 $('save-dialog').addEventListener('click', (e) => { if (e.target === e.currentTarget) closeSave(); });
@@ -542,6 +590,7 @@ document.addEventListener('keydown', (e) => {
   if (!$('connect-dialog').hidden) { if (e.key === 'Escape') closeConnect(); return; }
   if (!$('library-dialog').hidden) { if (e.key === 'Escape') closeLibrary(); return; }
   if (!$('save-dialog').hidden) { if (e.key === 'Escape') closeSave(); return; }
+  if (!$('result-menu').hidden) { if (e.key === 'Escape') closeResultMenu(); return; }
   if (e.target.tagName === 'INPUT') {
     if (e.key === 'Escape') { e.target.blur(); closeResults(); }
     return;

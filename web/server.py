@@ -10,6 +10,7 @@
 #   GET  /api/events       live player state as a Server-Sent Events stream
 #   GET  /api/search?q=..  perform a youtube search, return a list of results
 #   POST /api/play         play a search result
+#   POST /api/queue        add a search result to the queue (at the end, next, or before the radio tracks)
 #   POST /api/toggle       play/pause
 #   POST /api/next         skip to next track
 #   POST /api/previous     go to previous track (or restart the current one)
@@ -76,9 +77,11 @@ CONTENT_TYPES = {
 def track_to_dict(track):
     '''
     Convert a Track (or SearchResult) to the dict sent to the browser
+    (search results have no origin yet, since they are not in the queue)
     '''
     if track is None: return None
-    return {'title': track.title, 'duration': track.duration, 'ytid': track.ytid}
+    return {'title': track.title, 'duration': track.duration, 'ytid': track.ytid,
+            'origin': getattr(track, 'origin', None)}
 
 
 def load_library(path):
@@ -206,6 +209,22 @@ class MuseWebApp(object):
         if result is None: return False
         with self._command_lock:
             self.controller.switch(Track.from_searchresult(result))
+        self.notify()
+        return True
+
+    def queue(self, ytid, where='end'):
+        '''
+        Add a search result to the queue, without switching to it.
+        where: 'end' (end of the queue), 'next' (right after the current track),
+               or 'before-radio' (before the first automatically added track).
+        If nothing is playing, the track starts playing.
+        '''
+        result = self._known_results.get(ytid)
+        if result is None or where not in ('end', 'next', 'before-radio'): return False
+        track = Track.from_searchresult(result)
+        with self._command_lock:
+            if where == 'next': self.controller.insert(track)
+            else: self.controller.append(track, skip_auto=(where == 'before-radio'))
         self.notify()
         return True
 
@@ -421,6 +440,9 @@ class MuseRequestHandler(BaseHTTPRequestHandler):
         name = url.path[len('/api/'):]
         if name == 'play':
             ok = self.app.play(self.read_json().get('ytid'))
+        elif name == 'queue':
+            body = self.read_json()
+            ok = self.app.queue(body.get('ytid'), body.get('where', 'end'))
         elif name == 'library/play-song':
             ok = self.app.play_library_song(self.read_json().get('ytid'))
         elif name == 'library/play-selection':

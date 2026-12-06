@@ -323,6 +323,33 @@ body::before {
 .pill-btn.danger.armed { background: #b43c4c; color: #fff; border-color: transparent; }
 .pill-btn:disabled { opacity: 0.4; cursor: default; filter: none; }
 
+/* ---------- search result menu ---------- */
+
+.dialog.menu { display: flex; flex-direction: column; gap: 8px; padding: 20px; }
+.dialog.menu .menu-title {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.menu-btn {
+  height: 48px;
+  border-radius: 24px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 0.95rem;
+  transition: background 0.15s ease, filter 0.15s ease;
+}
+.menu-btn:hover { background: var(--surface-hover); }
+.menu-btn.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.menu-btn.primary:hover { filter: brightness(1.1); }
+.dialog.menu .text-btn { margin-top: 4px; align-self: center; }
+
 /* ---------- save (add to library) dialog ---------- */
 
 .dialog.save {
@@ -406,6 +433,12 @@ body::before {
   background: var(--surface);
 }
 .item .text { min-width: 0; flex: 1; }
+
+/* queue: a box behind every song, lighter for songs added by a user
+   than for songs added automatically (youtube radio) */
+.item.queued { margin-bottom: 6px; }
+.item.queued.auto { background: rgba(255, 255, 255, 0.04); }
+.item.queued.manual { background: rgba(255, 255, 255, 0.11); }
 .item .name { font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .sub { font-size: 0.8rem; color: var(--text-dim); margin-top: 2px; }
 

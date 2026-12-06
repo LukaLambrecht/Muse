@@ -113,8 +113,3 @@ over a local network from a computer.
 
 Once set up, no connection is needed and everything can be run with simple taps
 on the Pi's touchscreen.
-
-### Missing features
-Some missing features that are planned to be added at some point.
-- Adding / inserting a new song to the queue without switching to it right away.
-- Keep track of which songs have been played already in this session and skip them if YouTube proposes them again.

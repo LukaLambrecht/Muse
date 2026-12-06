@@ -43,8 +43,27 @@ class Tracklist(object):
         elif only_future: ntracks -= (self.trackidx + 1)
         return ntracks
 
-    def append(self, track):
-        self.tracklist.append(track)
+    def append(self, track, skip_auto=False):
+        '''
+        Add a track at the end of the queue.
+        With skip_auto, add it before the first upcoming track that was added
+        automatically (youtube radio) instead, or at the end if there is none.
+        '''
+        with self._lock:
+            position = len(self.tracklist)
+            if skip_auto:
+                for idx in range(self.trackidx + 1, len(self.tracklist)):
+                    if getattr(self.tracklist[idx], 'origin', None) == 'radio':
+                        position = idx
+                        break
+            self.tracklist.insert(position, track)
+
+    def insert(self, track):
+        '''
+        Add a track right after the current one, keeping the rest of the queue
+        '''
+        with self._lock:
+            self.tracklist.insert(self.trackidx + 1, track)
 
     def next(self):
         '''
@@ -119,7 +138,7 @@ class Tracklist(object):
         # add to queue
         with self._lock:
             for result in results:
-                self.tracklist.append(Track.from_searchresult(result))
+                self.tracklist.append(Track.from_searchresult(result, origin='radio'))
 
     def check_append_radio(self, **kwargs):
         '''

@@ -65,14 +65,22 @@ class Controller(object):
         Note: this inserts a new track right after the current one in the queue,
               and optionally switches to it, while preserving the rest of the queue.
         '''
+        self.tracklist.insert(track)
+        if switch: self.next()
+        else: self.start_if_idle()
 
-        pass
-
-    def append(self, track, skip_auto):
+    def append(self, track, skip_auto=False):
         '''
         Append a new track provided by the user.
         Note: this appends a new track at the end of the queue,
               optionally before any auto-added tracks.
         '''
+        self.tracklist.append(track, skip_auto=skip_auto)
+        self.start_if_idle()
 
-        pass
+    def start_if_idle(self):
+        '''
+        If nothing is playing (nothing chosen yet, or the queue had run out),
+        start playing the next track in the queue
+        '''
+        if self.player.current_track is None: self.next()
