@@ -60,7 +60,7 @@ from python.track import Track
 from python.tracklist import Tracklist
 from python.player import Player
 from python.controller import Controller
-from python.library import Library, Song
+from python.library import Song, load_library, parse_tag
 
 
 STATIC_DIR = os.path.join(thisdir, 'static')
@@ -82,20 +82,6 @@ def track_to_dict(track):
     if track is None: return None
     return {'title': track.title, 'duration': track.duration, 'ytid': track.ytid,
             'origin': getattr(track, 'origin', None)}
-
-
-def load_library(path):
-    '''
-    Load the library of saved songs; an empty one if the file does not exist yet.
-    If the file cannot be read, continue without it (with a warning),
-    rather than refusing to play music altogether.
-    '''
-    try:
-        return Library.from_json(path, allow_missing=True)
-    except Exception as exc:
-        print(f'WARNING: could not load the library from {path}: {exc}')
-        print('Continuing with an empty library.')
-        return Library({}) # note: no file path, so it can never overwrite the broken file
 
 
 class MuseWebApp(object):
@@ -122,7 +108,7 @@ class MuseWebApp(object):
         # library of saved songs
         # (with its own lock, so that a change and the following save
         #  are done together, even if several devices save at once)
-        self.library = load_library(library_path)
+        self.library = load_library(library_path, allow_missing=True)
         self._library_lock = threading.Lock()
 
         # condition used to wake up the event streams as soon as something changes
@@ -457,7 +443,7 @@ class MuseRequestHandler(BaseHTTPRequestHandler):
             tags = body.get('tags') or []
             if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
                 return self.send_json({'ok': False, 'error': 'invalid tags'}, status=400)
-            tags = [t for t in tags if t.strip()] # skip empty tags
+            tags = [t for t in tags if parse_tag(t)] # skip tags that are empty after clean-up
             title = body.get('title')
             if title is not None and not isinstance(title, str):
                 return self.send_json({'ok': False, 'error': 'invalid title'}, status=400)

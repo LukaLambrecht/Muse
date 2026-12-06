@@ -2,6 +2,7 @@
 
 
 import os
+import re
 import json
 import threading
 from datetime import datetime
@@ -20,13 +21,119 @@ def matches(tags, all_of=(), none_of=(), any_of=()):
     return True
 
 def parse_tag(tag):
-    '''Basic tag parsing'''
-    parsed = tag.strip(' \n\t').replace(' ', '').lower()
+    '''
+    Basic tag parsing: lowercase, without whitespace,
+    and without the characters reserved for selection strings ( ) & | !
+    '''
+    parsed = re.sub(r'[\s()&|!]', '', tag).lower()
     return parsed
 
 def parse_tags(tags):
     '''Basic tag parsing on multiple provided tags'''
     return set([parse_tag(tag) for tag in tags])
+
+
+### helper functions for parsing selection strings ###
+
+# a selection string combines tags with & (and), | (or), ! (not) and brackets,
+# e.g. "(tagA & tagB) | (tagC & !tagD)".
+# grammar (usual precedence: ! first, then &, then |).
+
+SELECTION_TOKEN = re.compile(r'\s*(?:([()&|!])|([^\s()&|!]+))')
+
+def tokenize_selection(text):
+    '''
+    Split a selection string into tokens:
+    operators and brackets as plain strings, tags as ('TAG', tag) tuples.
+    Example: '(tagA & tagB)' -> ['(', ('TAG': tagA), '&', ('TAG': tagB), ')']
+    '''
+    tokens = []
+    pos = 0
+    text = text.rstrip()
+    while pos < len(text):
+        match = SELECTION_TOKEN.match(text, pos)
+        if match is None: raise ValueError(f'unexpected character at position {pos}')
+        if match.group(1): tokens.append(match.group(1))
+        else: tokens.append(('TAG', parse_tag(match.group(2))))
+        pos = match.end()
+    return tokens
+
+def selection_tags(text):
+    '''All tags mentioned in a selection string (e.g. to warn about unknown ones).'''
+    return {token[1] for token in tokenize_selection(text) if isinstance(token, tuple)}
+
+def parse_selection(text):
+    '''
+    Turn a selection string into a function that takes a set of tags
+    and returns whether a song with those tags is selected.
+    Raises a ValueError for an invalid selection string.
+    '''
+    tokens = tokenize_selection(text)
+    if len(tokens) == 0: raise ValueError('empty selection')
+    pos = 0
+
+    def peek():
+        return tokens[pos] if pos < len(tokens) else None
+
+    def take():
+        nonlocal pos
+        pos += 1
+        return tokens[pos - 1]
+
+    def expr():
+        parts = [term()]
+        while peek() == '|':
+            take()
+            parts.append(term())
+        if len(parts) == 1: return parts[0]
+        return lambda tags: any(part(tags) for part in parts)
+
+    def term():
+        parts = [factor()]
+        while peek() == '&':
+            take()
+            parts.append(factor())
+        if len(parts) == 1: return parts[0]
+        return lambda tags: all(part(tags) for part in parts)
+
+    def factor():
+        token = take() if peek() is not None else None
+        if token == '!':
+            inner = factor()
+            return lambda tags: not inner(tags)
+        if token == '(':
+            inner = expr()
+            if peek() != ')': raise ValueError('missing ")"')
+            take()
+            return inner
+        if isinstance(token, tuple):
+            tag = token[1]
+            return lambda tags: tag in tags
+        if token is None: raise ValueError('expected a tag at the end')
+        raise ValueError(f'expected a tag, found "{token}"')
+
+    predicate = expr()
+    if pos < len(tokens):
+        token = tokens[pos]
+        if isinstance(token, tuple):
+            raise ValueError(f'unexpected "{token[1]}" (missing & or | ?)')
+        raise ValueError(f'unexpected "{token}"')
+    return predicate
+
+
+### static functions for external access ###
+
+def load_library(path, **kwargs):
+    '''
+    Load the library of saved songs; an empty one if the file does not exist yet.
+    If the file cannot be read, continue without it (with a warning).
+    '''
+    try:
+        return Library.from_json(path, **kwargs)
+    except Exception as exc:
+        print(f'WARNING: could not load the library from {path}: {exc}')
+        print('Continuing with an empty library.')
+        return Library({}) # note: no file path, so it can never overwrite the broken file
 
 
 ### library classes ###
@@ -233,3 +340,14 @@ class Library(object):
             for songid, song in self.songs.items():
                 if matches(song.tags, **kwargs): selected.append(songid)
             return selected
+
+    def select_expr(self, text):
+        '''
+        Select all songs matching a selection string, e.g. "(tagA & tagB) | tagC"
+        (see parse_selection for the syntax).
+        Returns list of selected IDs.
+        Raises a ValueError for an invalid selection string.
+        '''
+        predicate = parse_selection(text)
+        with self._lock:
+            return [songid for songid, song in self.songs.items() if predicate(song.tags)]

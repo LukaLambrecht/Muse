@@ -15,6 +15,7 @@
 
 import os
 import sys
+import re
 import json
 import argparse
 import yt_dlp
@@ -26,7 +27,7 @@ def clean_tag(tag):
     Same tag clean-up as the Muse library does (lowercase, no spaces),
     so that tags given on the command line match the ones in the file.
     '''
-    return tag.strip().replace(' ', '').lower()
+    return re.sub(r'[\s()&|!]', '', tag).lower()
 
 
 def read_library(path, tags=None):

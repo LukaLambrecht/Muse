@@ -26,7 +26,7 @@ if __name__=='__main__':
     parser.add_argument('--no-browser', action='store_true',
                         help='web mode only: do not open the page in a browser automatically')
     parser.add_argument('--library', default=None,
-                        help='JSON file with the library of saved songs (web mode only, for now).'
+                        help='JSON file with the library of saved songs.'
                         +' If the file does not exist, Muse starts with an empty library.'
                         +' Note: when started with muse.sh, relative paths are relative'
                         +' to the Muse directory.'
@@ -41,4 +41,4 @@ if __name__=='__main__':
                    library_path=args.library)
     else:
         from cli.musecli import musecli_main
-        musecli_main()
+        musecli_main(library_path=args.library)

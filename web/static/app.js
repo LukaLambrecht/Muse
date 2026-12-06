@@ -400,9 +400,10 @@ let saveTags = [];          // all existing tags in the library, to choose from
 let saveSelected = new Set();
 let saveOriginalTitle = '';  // title when the dialog opened (library title, or YouTube title)
 
-// Same clean-up as the library does (lowercase, no spaces),
+// Same clean-up as the library does (lowercase, no whitespace, and none of
+// the characters ( ) & | ! that are used in selection strings),
 // so typed tags are compared correctly with existing ones.
-function cleanTag(tag) { return tag.trim().replace(/\s+/g, '').toLowerCase(); }
+function cleanTag(tag) { return tag.replace(/[\s()&|!]/g, '').toLowerCase(); }
 
 function newTags() {
   return $('save-new-tags').value.split(',').map(cleanTag).filter((tag) => tag);

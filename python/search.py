@@ -93,20 +93,22 @@ def get_radio_playlist(ytid, max_results=10, **kwargs):
     return ytdlp_query(querystr, **opts)
 
 
-def cli_search_and_select(**search_kwargs):
+def cli_search_and_select(query=None, **search_kwargs):
     '''
     Manage a CLI search and select procedure
     '''
 
     # input search query
-    query = input('Search:> ')
+    if query is None: query = input('Search:> ')
 
     # execute the search
     results = search(query, **search_kwargs)
 
     # print search results
+    print('--------------------')
     print('Search results:')
     for idx, result in enumerate(results): print(f'{idx+1}: {result.to_short_string()}')
+    print('--------------------')
 
     # input next action
     actions = 'Actions:\n'
@@ -125,8 +127,12 @@ def cli_search_and_select(**search_kwargs):
     if choice=='n': return cli_search_and_select(**search_kwargs)
     elif choice=='q': return None
     else:
-        songidx = int(choice) - 1
-        song = results[songidx]
+        try:
+            songidx = int(choice) - 1
+            song = results[songidx]
+        except:
+            print('Error: invalid index; skipping.')
+            return None
         action = 'switch'
         if flavour == 'a': action = 'append'
         elif flavour == 'i': action = 'insert'
